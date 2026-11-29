@@ -563,7 +563,21 @@ export const notebooksApi = {
 // ── Livy endpoints ────────────────────────────────────────────────────────────
 
 export const livyApi = {
-  submitBatch: (databaseId: string, body: { file: string; className?: string; args?: string[] }) =>
+  submitBatch: (
+    databaseId: string,
+    body: {
+      file: string
+      className?: string
+      args?: string[]
+      jars?: string[]
+      files?: string[]
+      pyFiles?: string[]
+      archives?: string[]
+      driverMemory?: string
+      executorMemory?: string
+      conf?: Record<string, string>
+    }
+  ) =>
     apiFetch<LivyBatch>(`/databases/${encodeURIComponent(databaseId)}/livy/batches`, {
       method: 'POST',
       body: JSON.stringify(body),

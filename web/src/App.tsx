@@ -17,6 +17,8 @@ const ProfilePage = lazy(() => import('./pages/Profile'))
 const SecurityPage = lazy(() => import('./pages/Security'))
 const AboutPage = lazy(() => import('./pages/About'))
 const AdminPage = lazy(() => import('./pages/admin/AdminLayout'))
+const SparkJobsPage = lazy(() => import('./pages/SparkJobs'))
+const SparkJobSubmitPage = lazy(() => import('./pages/SparkJobSubmit'))
 
 function RouteLoading() {
   const { t } = useLocale()
@@ -94,6 +96,22 @@ export default function App() {
                 element={
                   <PrivateRoute>
                     <AboutPage />
+                  </PrivateRoute>
+                }
+              />
+              <Route
+                path="/datasources/:id/spark-jobs/new"
+                element={
+                  <PrivateRoute>
+                    <SparkJobSubmitPage />
+                  </PrivateRoute>
+                }
+              />
+              <Route
+                path="/datasources/:id/spark-jobs"
+                element={
+                  <PrivateRoute>
+                    <SparkJobsPage />
                   </PrivateRoute>
                 }
               />
