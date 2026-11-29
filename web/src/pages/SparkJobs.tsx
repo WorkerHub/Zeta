@@ -101,7 +101,7 @@ export default function SparkJobsPage() {
 
   return (
     <div className="min-h-screen bg-ink-50">
-      <div className="max-w-4xl mx-auto px-6 py-8">
+      <div className="px-6 py-8">
         <div className="flex items-center justify-between pb-4">
           <h1 className="text-heading text-ink-950">{t('livy.batch_list_title')}</h1>
           <button

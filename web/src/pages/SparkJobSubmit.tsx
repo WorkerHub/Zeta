@@ -107,7 +107,7 @@ export default function SparkJobSubmitPage() {
 
   return (
     <div className="min-h-screen bg-ink-50">
-      <div className="max-w-2xl mx-auto px-6 py-8">
+      <div className="px-6 py-8">
         <h1 className="text-heading text-ink-950 mb-6">{t('livy.submit_page_title')}</h1>
 
         {hasActive && (
