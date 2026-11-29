@@ -10,6 +10,7 @@ vi.mock('../api', () => ({
     listBatches: vi.fn(),
     submitBatch: vi.fn(),
     getBatchLog: vi.fn(),
+    terminateBatch: vi.fn(),
   },
 }))
 
@@ -205,5 +206,82 @@ describe('LivyBatchesPanel', () => {
     expect(await screen.findByText(/tail line 150/)).toBeDefined()
     expect(await screen.findByText(/tail line 249/)).toBeDefined()
     expect(screen.queryByText(/head line 0/)).toBeNull()
+  })
+
+  it('disables submit and shows a hint while a batch is active', async () => {
+    vi.mocked(livyApi.listBatches).mockResolvedValue({
+      results: [
+        {
+          id: '1',
+          batch_id: 1,
+          file: 'task.jar',
+          class_name: null,
+          created_at: 1700000000000,
+          state: 'running',
+          appId: 'app-1',
+        },
+      ],
+    })
+
+    render(<LivyBatchesPanel databaseId="db-1" />)
+
+    await waitFor(() => {
+      expect(screen.getByText('task.jar')).toBeDefined()
+    })
+
+    const fileInput = screen.getByLabelText(/Jar Source/i)
+    fireEvent.change(fileInput, { target: { value: 'https://example.com/job.jar' } })
+
+    const submitBtn = screen.getByRole('button', { name: /Submit Batch/i })
+    expect((submitBtn as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText(/still running/i)).toBeDefined()
+  })
+
+  it('terminates a non-terminal batch and refreshes the list', async () => {
+    vi.mocked(livyApi.listBatches).mockResolvedValue({
+      results: [
+        {
+          id: '1',
+          batch_id: 1,
+          file: 'task.jar',
+          class_name: null,
+          created_at: 1700000000000,
+          state: 'running',
+          appId: 'app-1',
+        },
+      ],
+    })
+    vi.mocked(livyApi.terminateBatch).mockResolvedValue({ message: 'ok' })
+
+    render(<LivyBatchesPanel databaseId="db-1" />)
+
+    await waitFor(() => {
+      expect(screen.getByText('task.jar')).toBeDefined()
+    })
+
+    const terminateBtn = screen.getByRole('button', { name: /Terminate/i })
+    fireEvent.click(terminateBtn)
+
+    await waitFor(() => {
+      expect(livyApi.terminateBatch).toHaveBeenCalledWith('db-1', 1)
+      expect(livyApi.listBatches).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  it('shows the backend rejection message verbatim when submit is rejected', async () => {
+    vi.mocked(livyApi.listBatches).mockResolvedValue({ results: [] })
+    vi.mocked(livyApi.submitBatch).mockRejectedValue(new Error('Only one batch may run at a time.'))
+
+    render(<LivyBatchesPanel databaseId="db-1" />)
+
+    const fileInput = screen.getByLabelText(/Jar Source/i)
+    fireEvent.change(fileInput, { target: { value: 'https://example.com/job.jar' } })
+
+    const submitBtn = screen.getByRole('button', { name: /Submit Batch/i })
+    fireEvent.click(submitBtn)
+
+    await waitFor(() => {
+      expect(screen.getByText('Only one batch may run at a time.')).toBeDefined()
+    })
   })
 })

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertCircle, FileText, Loader2, Play, RefreshCw, X } from 'lucide-react'
+import { AlertCircle, CircleSlash, FileText, Info, Loader2, Play, RefreshCw, X } from 'lucide-react'
 import { useLocale } from '../hooks/useLocale'
 import { livyApi } from '../lib/api'
 import type { LivyBatch } from '../types'
@@ -25,6 +25,7 @@ export default function LivyBatchesPanel({ databaseId }: Props) {
   const [batches, setBatches] = useState<LivyBatch[]>([])
   const [listLoading, setListLoading] = useState(false)
   const [listError, setListError] = useState('')
+  const [terminatingBatchId, setTerminatingBatchId] = useState<string | number | null>(null)
 
   // Log state
   const [activeBatchId, setActiveBatchId] = useState<string | number | null>(null)
@@ -67,9 +68,10 @@ export default function LivyBatchesPanel({ databaseId }: Props) {
     loadBatches()
   }, [loadBatches])
 
+  const hasActive = batches.some((b) => !TERMINAL_STATES.has(b.state.toLowerCase()))
+
   // Auto-refresh until all batches reach terminal state
   useEffect(() => {
-    const hasActive = batches.some((b) => !TERMINAL_STATES.has(b.state.toLowerCase()))
     if (!hasActive) return
 
     const interval = setInterval(() => {
@@ -77,7 +79,7 @@ export default function LivyBatchesPanel({ databaseId }: Props) {
     }, 3000)
 
     return () => clearInterval(interval)
-  }, [batches, loadBatches])
+  }, [hasActive, loadBatches])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -134,6 +136,25 @@ export default function LivyBatchesPanel({ databaseId }: Props) {
     } finally {
       if (mountedRef.current) {
         setLogLoading(false)
+      }
+    }
+  }
+
+  const handleTerminate = async (batchId: string | number) => {
+    if (!databaseId || terminatingBatchId !== null) return
+
+    setTerminatingBatchId(batchId)
+    setListError('')
+    try {
+      await livyApi.terminateBatch(databaseId, batchId)
+      await loadBatches(true)
+    } catch (err) {
+      if (mountedRef.current) {
+        setListError(err instanceof Error ? err.message : t('errors.generic'))
+      }
+    } finally {
+      if (mountedRef.current) {
+        setTerminatingBatchId(null)
       }
     }
   }
@@ -221,8 +242,18 @@ export default function LivyBatchesPanel({ databaseId }: Props) {
             </p>
           )}
 
-          <div className="flex justify-end">
-            <button type="submit" disabled={submitting || !file.trim()} className="btn-primary btn-sm gap-1.5">
+          <div className="flex items-center justify-end gap-3">
+            {hasActive && (
+              <span className="flex items-center gap-1 text-caption text-ink-500">
+                <Info size={13} aria-hidden="true" />
+                <span>{t('livy.submit_blocked_active')}</span>
+              </span>
+            )}
+            <button
+              type="submit"
+              disabled={submitting || !file.trim() || hasActive}
+              className="btn-primary btn-sm gap-1.5"
+            >
               {submitting ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />}
               <span>{submitting ? t('livy.batch_submitting') : t('livy.batch_submit')}</span>
             </button>
@@ -308,6 +339,25 @@ export default function LivyBatchesPanel({ databaseId }: Props) {
                         </span>
                       </td>
                       <td className="py-2 px-3 text-right whitespace-nowrap">
+                        {isRunning && (
+                          <button
+                            type="button"
+                            onClick={() => handleTerminate(batch.batch_id ?? batch.id)}
+                            disabled={terminatingBatchId !== null}
+                            className="btn-ghost btn-sm gap-1 text-caption text-danger-600"
+                          >
+                            {terminatingBatchId === (batch.batch_id ?? batch.id) ? (
+                              <Loader2 size={12} className="animate-spin" />
+                            ) : (
+                              <CircleSlash size={12} />
+                            )}
+                            <span>
+                              {terminatingBatchId === (batch.batch_id ?? batch.id)
+                                ? t('livy.terminating')
+                                : t('livy.terminate')}
+                            </span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => loadDriverLog(batch.batch_id ?? batch.id)}
