@@ -624,6 +624,12 @@ describe('Livy single-flight gate', () => {
     expect([r1.status, r2.status].sort()).toEqual([201, 409])
     const rows = await env.DB.prepare('SELECT COUNT(*) AS n FROM livy_batches').all<{ n: number }>()
     expect(rows.results[0]!.n).toBe(1)
+
+    // The rejected party must never leave an orphan in Livy: either only the winner POSTed, or
+    // every extra POST was compensated by a best-effort DELETE of its own batch id.
+    const posts = capturedCalls.filter((c) => c.url === `${LIVY_URL}/batches` && c.method === 'POST')
+    const deletes = capturedCalls.filter((c) => /\/batches\/\d+$/.test(c.url) && c.method === 'DELETE')
+    expect(posts.length === 1 || deletes.length === posts.length - 1).toBe(true)
   })
 })
 
@@ -693,7 +699,7 @@ describe('Livy batch termination', () => {
     })
   })
 
-  it('allows an admin to terminate another user’s job, but rejects a non-owner non-admin with 403', async () => {
+  it('allows an admin to terminate another user’s job, but hides it from a non-owner with 404', async () => {
     const { env, sparkDbId } = await createTestEnv()
     await env.DB.prepare(`
       INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status)
@@ -722,8 +728,8 @@ describe('Livy batch termination', () => {
       method: 'DELETE',
       headers: await bearer(env, 'u2', 'member'),
     })
-    expect(nonOwner.status).toBe(403)
-    expect(await nonOwner.json()).toEqual({ error: 'Access denied' })
+    expect(nonOwner.status).toBe(404)
+    expect(await nonOwner.json()).toEqual({ error: 'Batch not found' })
 
     const admin = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches/42`, {
       method: 'DELETE',
@@ -731,6 +737,40 @@ describe('Livy batch termination', () => {
     })
     expect(admin.status).toBe(200)
     expect(await admin.json()).toEqual({ status: 'killed' })
+  })
+
+  it('fails closed on a Livy error: returns 502 and keeps the slot when the kill is not confirmed', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    await env.DB.prepare(`
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status)
+      VALUES ('b42', ?1, 42, 'u1', 'hdfs:///stuck.jar', NULL, 100, 'running')
+    `)
+      .bind(sparkDbId)
+      .run()
+
+    mockFetchHandler = (url, init) => {
+      if (url === `${LIVY_URL}/batches/42` && init?.method === 'DELETE') {
+        return new Response(JSON.stringify({ error: 'Livy exploded' }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+
+    const res = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches/42`, {
+      method: 'DELETE',
+      headers: await bearer(env, 'u1', 'member'),
+    })
+    expect(res.status).toBe(502)
+    expect(((await res.json()) as { error: string }).error).toContain('Livy')
+
+    // The slot stays held: the row remains non-terminal, so a new submit is still refused.
+    expect(
+      await env.DB.prepare('SELECT status FROM livy_batches WHERE id = ?1').bind('b42').first<{ status: string }>()
+    ).toEqual({
+      status: 'running',
+    })
   })
 
   it('rejects a read-only user with 403 (termination is write-class)', async () => {

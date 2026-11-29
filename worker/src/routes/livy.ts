@@ -14,9 +14,11 @@ import type { DatabaseRow, Env, LivyBatchRow, Variables } from '../types'
 // Proxies requests to a Spark Livy 0.8.0 instance using the stored platform token.
 // Fixed configuration: spark.hadoop.hive.metastore.schema.verification=false and
 // spark.cores.max=2 are injected into POST /batches on the server side. The latter fills the
-// Worker's two cores because the single-flight gate guarantees only one jar job runs per database.
-// Submissions are single-flight: at most one non-terminal batch per database, enforced atomically
-// by a partial unique index on the registration table.
+// Worker's two cores because the single-flight gate keeps the registration table to at most one
+// non-terminal row per database.
+// Submissions are single-flight: the registration table admits at most one non-terminal batch per
+// database, enforced atomically by a partial unique index. A concurrent submit that loses the race
+// to the INSERT cleans up the Livy job it just created before returning 409.
 // Credentials and internal URLs are never echoed to clients or logs.
 
 const livy = new Hono<{ Bindings: Env; Variables: Variables }>()
@@ -288,8 +290,10 @@ livy.post('/:id/livy/batches', async (c) => {
       .run()
   } catch (err) {
     // The partial unique index admits at most one non-terminal row per database. A concurrent
-    // submit that won the race to the INSERT surfaces here as a UNIQUE constraint failure.
+    // submit that won the race to the INSERT surfaces here as a UNIQUE constraint failure. Clean
+    // up the Livy job we just created but could not register, so the loser never leaves an orphan.
     if (/unique constraint failed/i.test(err instanceof Error ? err.message : String(err))) {
+      await livyFetch(target, `/batches/${encodeURIComponent(String(batchId))}`, { method: 'DELETE' })
       return c.json({ error: SINGLE_FLIGHT_ERROR }, 409)
     }
     throw err
@@ -422,15 +426,18 @@ livy.delete('/:id/livy/batches/:batchId', async (c) => {
     .first<{ id: string; user_id: string }>()
   if (!batchRow) return c.json({ error: 'Batch not found' }, 404)
 
-  // Ownership: the submitter or an admin. A non-owner who still holds write permission on the
-  // database gets a clear 403 — they may submit, but may not kill another user's job.
+  // Ownership: the submitter or an admin. A non-owner is answered with 404, exactly like
+  // detail/log, so a caller cannot learn whether another user's batch exists.
   if (batchRow.user_id !== c.get('userId') && c.get('userRole') !== 'admin') {
-    return c.json({ error: 'Access denied' }, 403)
+    return c.json({ error: 'Batch not found' }, 404)
   }
 
-  // Forward the kill to Livy, then settle the registration regardless of Livy's answer: a 404
-  // from Livy still frees the single-flight slot, so a stuck job can always be released.
-  await livyFetch(target, `/batches/${encodeURIComponent(String(batchIdNum))}`, { method: 'DELETE' })
+  // Forward the kill to Livy. Fail-closed: only a 2xx or a 404 proves the job is gone (or was
+  // already gone). Any other failure keeps the slot, so a still-running job is not orphaned.
+  const kill = await livyFetch(target, `/batches/${encodeURIComponent(String(batchIdNum))}`, { method: 'DELETE' })
+  if (!kill.ok && kill.status !== 404) {
+    return c.json(kill.data, 502)
+  }
   await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET status = 'killed' WHERE id = ?1`).bind(batchRow.id).run()
 
   return c.json({ status: 'killed' })
