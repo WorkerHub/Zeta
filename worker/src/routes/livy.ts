@@ -120,8 +120,9 @@ export function normalizeMemory(value: string): string {
   if (Number.isInteger(bytes)) {
     return `${bytes}b`
   }
-  // Only reachable for sub-byte decimal inputs; round up so the emitted size
-  // stays a positive whole number rather than a decimal string.
+  // Fallback for any non-whole-byte size (e.g. '1.1g'): round to the nearest
+  // whole byte and keep it positive, so the emitted size is an integer string
+  // Spark accepts rather than a decimal.
   return `${Math.max(1, Math.round(bytes))}b`
 }
 
