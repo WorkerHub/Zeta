@@ -126,6 +126,24 @@ describe('/spark-history access control', () => {
     expect(setCookie).toContain('Path=/spark-history')
     expect(setCookie).toContain('SameSite=Lax')
   })
+
+  it('serves /spark-history with the relaxed inline-script CSP', async () => {
+    const e = env()
+    const res = await callWorker(e, '/spark-history/')
+    expect(res.status).toBe(401)
+    const csp = res.headers.get('Content-Security-Policy') ?? ''
+    expect(csp).toContain("script-src 'self' 'unsafe-inline' 'unsafe-eval'")
+  })
+
+  it('POST /api/auth/logout clears the spark_history_session cookie', async () => {
+    const e = env()
+    const res = await callWorker(e, '/api/auth/logout', { method: 'POST' })
+    expect(res.status).toBe(200)
+    const setCookie = res.headers.get('Set-Cookie') ?? ''
+    expect(setCookie).toContain('spark_history_session=;')
+    expect(setCookie).toContain('Max-Age=0')
+    expect(setCookie).toContain('Path=/spark-history')
+  })
 })
 
 describe('POST /api/spark-history/session', () => {

@@ -6,7 +6,12 @@ import { audit, now, tables } from '../lib/db'
 import { effectiveProvider } from '../lib/provider'
 import { openSecret } from '../lib/secrets'
 import type { SparkAccess } from '../lib/spark-access'
-import { checkDatabaseHasSparkUi, checkHasLivy, normalizeSparkAccess } from '../lib/spark-access'
+import {
+  checkDatabaseHasHistoryServer,
+  checkDatabaseHasSparkUi,
+  checkHasLivy,
+  normalizeSparkAccess,
+} from '../lib/spark-access'
 import type { JarRef } from '../lib/spark-config'
 import { validateInstanceEntries, validateInstanceJars } from '../lib/spark-config'
 import { applySparkConfig, fetchSparkConfigStatus, fetchSparkJars, SparkQueryError } from '../lib/spark-executor'
@@ -64,6 +69,7 @@ databases.get('/', async (c) => {
         const kind = db.kind ?? 'sqlite'
         const has_spark_ui = await checkDatabaseHasSparkUi(c.env, db)
         const has_livy = await checkHasLivy(c.env, db)
+        const has_history_server = await checkDatabaseHasHistoryServer(c.env, db)
         return {
           id: db.id,
           name: db.name,
@@ -78,6 +84,7 @@ databases.get('/', async (c) => {
           permission: appDb ? capAppDbPermission(base) : base,
           has_spark_ui,
           has_livy,
+          has_history_server,
         }
       })
     )
