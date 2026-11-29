@@ -34,3 +34,8 @@ export const EXECUTOR_MEMORY_LIMIT = parseSparkMemory('1.5g')
 
 /** conf keys the Resources section owns; the advanced editor must not accept them. */
 export const RESERVED_CONF_KEYS = ['spark.driver.memory', 'spark.executor.memory'] as const
+
+/** The History Server application page for a parsed Spark appId, opened in a new tab. */
+export function historyServerAppUrl(appId: string): string {
+  return `/spark-history/history/${encodeURIComponent(appId)}/`
+}

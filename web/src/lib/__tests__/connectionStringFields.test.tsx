@@ -63,6 +63,11 @@ describe('ConnectionStringFields', () => {
     expect(html).toContain('id="db-spark-ui-platform-token" type="password"')
     expect(html).toContain(t('admin_db.spark_ui_url'))
     expect(html).toContain(t('admin_db.spark_ui_platform_token'))
+    // History Server fields
+    expect(html).toContain('id="db-history-url" type="text"')
+    expect(html).toContain('id="db-history-platform-token" type="password"')
+    expect(html).toContain(t('admin_db.history_url'))
+    expect(html).toContain(t('admin_db.history_platform_token'))
     // No SQL connection-string copy leaks into the Spark form
     expect(html).not.toContain(t('admin_db.connection_url_hint'))
     expect(html).not.toContain('type="password" data-reveal')
@@ -72,16 +77,46 @@ describe('ConnectionStringFields', () => {
     const pgHtml = render({ kind: 'postgres', url: 'postgresql://u:p@host/db' })
     expect(pgHtml).not.toContain('id="db-spark-ui-url"')
     expect(pgHtml).not.toContain('id="db-spark-ui-platform-token"')
+    expect(pgHtml).not.toContain('id="db-history-url"')
+    expect(pgHtml).not.toContain('id="db-history-platform-token"')
 
     const mysqlHtml = render({ kind: 'mysql', url: 'mysql://u:p@host/db' })
     expect(mysqlHtml).not.toContain('id="db-spark-ui-url"')
     expect(mysqlHtml).not.toContain('id="db-spark-ui-platform-token"')
+    expect(mysqlHtml).not.toContain('id="db-history-url"')
+    expect(mysqlHtml).not.toContain('id="db-history-platform-token"')
   })
 
   it('masks the Spark UI publish address in edit mode and offers a reveal toggle', () => {
     const html = render({ kind: 'spark', editing: true })
     expect(html).toContain('id="db-spark-ui-url" type="password"')
     expect(html).toContain('id="db-spark-ui-platform-token" type="password"')
+    expect(html).toContain('id="db-history-url" type="password"')
+    expect(html).toContain('id="db-history-platform-token" type="password"')
+  })
+
+  it('shows pair validation alert only when exactly one History Server field is filled', () => {
+    // Both empty: no alert
+    expect(render({ kind: 'spark' })).not.toContain(t('admin_db.history_pair_hint'))
+
+    // Both filled: no alert
+    expect(
+      render({
+        kind: 'spark',
+        historyUrl: 'https://history.example.com',
+        historyPlatformToken: 'history-token',
+      })
+    ).not.toContain(t('admin_db.history_pair_hint'))
+
+    // Only historyUrl: alert
+    const onlyUrlHtml = render({ kind: 'spark', historyUrl: 'https://history.example.com', historyPlatformToken: '' })
+    expect(onlyUrlHtml).toContain('role="alert"')
+    expect(onlyUrlHtml).toContain(t('admin_db.history_pair_hint'))
+
+    // Only historyPlatformToken: alert
+    const onlyTokenHtml = render({ kind: 'spark', historyUrl: '', historyPlatformToken: 'history-token' })
+    expect(onlyTokenHtml).toContain('role="alert"')
+    expect(onlyTokenHtml).toContain(t('admin_db.history_pair_hint'))
   })
 
   it('shows pair validation alert only when exactly one Spark UI field is filled', () => {

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { EXECUTOR_MEMORY_LIMIT, parseCsvList, parseSparkMemory, RESERVED_CONF_KEYS } from '../spark-jobs'
+import {
+  EXECUTOR_MEMORY_LIMIT,
+  historyServerAppUrl,
+  parseCsvList,
+  parseSparkMemory,
+  RESERVED_CONF_KEYS,
+} from '../spark-jobs'
 
 describe('parseCsvList', () => {
   it('splits on commas, trims and drops blanks', () => {
@@ -40,5 +46,15 @@ describe('RESERVED_CONF_KEYS', () => {
   it('contains the two memory keys owned by the Resources section', () => {
     expect(RESERVED_CONF_KEYS).toContain('spark.driver.memory')
     expect(RESERVED_CONF_KEYS).toContain('spark.executor.memory')
+  })
+})
+
+describe('historyServerAppUrl', () => {
+  it('builds the History Server application page behind the reverse proxy', () => {
+    expect(historyServerAppUrl('app-202611290001-0001')).toBe('/spark-history/history/app-202611290001-0001/')
+  })
+
+  it('encodes the appId', () => {
+    expect(historyServerAppUrl('app a/b')).toBe('/spark-history/history/app%20a%2Fb/')
   })
 })

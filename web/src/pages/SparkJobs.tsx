@@ -1,9 +1,10 @@
-import { AlertCircle, ArrowLeft, CircleSlash, FileText, Loader2, Play, RefreshCw, X } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { AlertCircle, ArrowLeft, CircleSlash, ExternalLink, FileText, Loader2, Play, RefreshCw, X } from 'lucide-react'
+import { Fragment, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useLivyBatches } from '../hooks/useLivyBatches'
 import { useLocale } from '../hooks/useLocale'
-import { livyApi } from '../lib/api'
+import { databasesApi, livyApi, sparkHistoryApi } from '../lib/api'
+import { historyServerAppUrl } from '../lib/spark-jobs'
 
 const TERMINAL_STATES = new Set(['success', 'dead', 'killed', 'error', 'unknown'])
 
@@ -19,6 +20,26 @@ export default function SparkJobsPage() {
   const [logError, setLogError] = useState('')
   const [terminatingBatchId, setTerminatingBatchId] = useState<string | number | null>(null)
   const [actionError, setActionError] = useState('')
+  const [sparkUiError, setSparkUiError] = useState('')
+  const [sparkUiLoadingBatchId, setSparkUiLoadingBatchId] = useState<string | number | null>(null)
+  const [hasHistoryServer, setHasHistoryServer] = useState(false)
+
+  useEffect(() => {
+    if (!id) return
+    let cancelled = false
+    databasesApi
+      .list()
+      .then((dbs) => {
+        if (cancelled) return
+        setHasHistoryServer(dbs.find((d) => d.id === id)?.has_history_server ?? false)
+      })
+      .catch(() => {
+        if (!cancelled) setHasHistoryServer(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [id])
 
   const loadDriverLog = async (batchId: string | number) => {
     if (!id) return
@@ -65,6 +86,20 @@ export default function SparkJobsPage() {
     }
   }
 
+  const openSparkUi = async (batchId: string | number, appId: string) => {
+    if (!id || sparkUiLoadingBatchId !== null) return
+    setSparkUiLoadingBatchId(batchId)
+    setSparkUiError('')
+    try {
+      await sparkHistoryApi.createSession(id)
+      window.open(historyServerAppUrl(appId), '_blank', 'noopener,noreferrer')
+    } catch (err) {
+      setSparkUiError(err instanceof Error ? err.message : t('errors.generic'))
+    } finally {
+      setSparkUiLoadingBatchId(null)
+    }
+  }
+
   return (
     <div className="min-h-screen bg-ink-50">
       <header className="px-6 py-3 border-b border-ink-200 flex items-center gap-2.5 bg-ink-0">
@@ -95,10 +130,10 @@ export default function SparkJobsPage() {
           </button>
         </div>
 
-        {(error || actionError) && (
+        {(error || actionError || sparkUiError) && (
           <div className="p-3 mb-3 rounded bg-danger-50 text-danger-700 text-caption flex items-center gap-2">
             <AlertCircle size={14} />
-            <span>{error || actionError}</span>
+            <span>{error || actionError || sparkUiError}</span>
           </div>
         )}
 
@@ -124,6 +159,7 @@ export default function SparkJobsPage() {
                   const isSuccess = st === 'success'
                   const isError = st === 'dead' || st === 'killed' || st === 'error'
                   const batchId = batch.batch_id ?? batch.id
+                  const appId = batch.appId
                   const expanded = activeBatchId === batchId
 
                   return (
@@ -177,6 +213,21 @@ export default function SparkJobsPage() {
                             <FileText size={12} />
                             <span>{t('livy.batch_logs')}</span>
                           </button>
+                          {hasHistoryServer && appId && (
+                            <button
+                              type="button"
+                              onClick={() => openSparkUi(batchId, appId)}
+                              disabled={sparkUiLoadingBatchId !== null}
+                              className="btn-ghost btn-sm gap-1 text-caption text-brand-600 dark:text-brand-400"
+                            >
+                              {sparkUiLoadingBatchId === batchId ? (
+                                <Loader2 size={12} className="animate-spin" />
+                              ) : (
+                                <ExternalLink size={12} />
+                              )}
+                              <span>{t('spark.spark_ui')}</span>
+                            </button>
+                          )}
                         </td>
                       </tr>
                       {expanded && (

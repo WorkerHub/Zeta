@@ -61,6 +61,8 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
   const [uiPlatformToken, setUiPlatformToken] = useState('')
   const [livyUrl, setLivyUrl] = useState('')
   const [livyPlatformToken, setLivyPlatformToken] = useState('')
+  const [historyUrl, setHistoryUrl] = useState('')
+  const [historyPlatformToken, setHistoryPlatformToken] = useState('')
   const [testState, setTestState] = useState<ConnectionTestState>('idle')
   const [testedSignature, setTestedSignature] = useState<string | null>(null)
   const [testError, setTestError] = useState('')
@@ -89,6 +91,8 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
     setUiPlatformToken('')
     setLivyUrl('')
     setLivyPlatformToken('')
+    setHistoryUrl('')
+    setHistoryPlatformToken('')
     invalidateTest()
     setFormError('')
   }
@@ -124,6 +128,14 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
     setLivyPlatformToken(next)
   }
 
+  function changeHistoryUrl(next: string) {
+    setHistoryUrl(next)
+  }
+
+  function changeHistoryPlatformToken(next: string) {
+    setHistoryPlatformToken(next)
+  }
+
   async function testConnection() {
     if (testState === 'testing' || !isConnectionKind(activeKind)) return
     const signature = connectionSignature({ kind: activeKind, url, platformToken, appToken })
@@ -152,7 +164,17 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
     }
   }
 
-  const values = { url, platformToken, appToken, uiUrl, uiPlatformToken, livyUrl, livyPlatformToken }
+  const values = {
+    url,
+    platformToken,
+    appToken,
+    uiUrl,
+    uiPlatformToken,
+    livyUrl,
+    livyPlatformToken,
+    historyUrl,
+    historyPlatformToken,
+  }
   const canSave = canSaveForm({
     mode,
     kind: activeKind,
@@ -262,6 +284,8 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
             uiPlatformToken={uiPlatformToken}
             livyUrl={livyUrl}
             livyPlatformToken={livyPlatformToken}
+            historyUrl={historyUrl}
+            historyPlatformToken={historyPlatformToken}
             editing={editing}
             testState={testState}
             testError={testError}
@@ -273,6 +297,8 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
             onUiPlatformTokenChange={changeUiPlatformToken}
             onLivyUrlChange={changeLivyUrl}
             onLivyPlatformTokenChange={changeLivyPlatformToken}
+            onHistoryUrlChange={changeHistoryUrl}
+            onHistoryPlatformTokenChange={changeHistoryPlatformToken}
             onTest={testConnection}
           />
         ) : (
