@@ -102,6 +102,29 @@ function parseMemoryToBytes(value: string): number | null {
   return number * multiplier
 }
 
+// Normalises a memory size that has already passed parseMemoryToBytes into an
+// integer-unit string Spark 3.5.3's spark-submit accepts. Decimal strings are
+// scaled down to a whole unit (e.g. '1.5g' -> '1536m'); whole-megabyte values
+// become integer MB, the most compatible form. Values below 1 MB fall back to
+// integer KB, then integer bytes, preserving the numeric size exactly.
+export function normalizeMemory(value: string): string {
+  const bytes = parseMemoryToBytes(value)
+  if (bytes === null) return value.trim()
+
+  if (bytes >= 1024 ** 2 && bytes % 1024 ** 2 === 0) {
+    return `${bytes / 1024 ** 2}m`
+  }
+  if (bytes >= 1024 && bytes % 1024 === 0) {
+    return `${bytes / 1024}k`
+  }
+  if (Number.isInteger(bytes)) {
+    return `${bytes}b`
+  }
+  // Only reachable for sub-byte decimal inputs; round up so the emitted size
+  // stays a positive whole number rather than a decimal string.
+  return `${Math.max(1, Math.round(bytes))}b`
+}
+
 // Terminal states the single-flight gate and the web UI agree on. Any other Livy state
 // (starting, running, idle, busy, recovering, not_started, …) is in-flight and blocks a
 // new submission for the same database.
@@ -361,14 +384,19 @@ livy.post('/:id/livy/batches', async (c) => {
   if (typeof driverMemoryRaw !== 'string' || parseMemoryToBytes(driverMemoryRaw) === null) {
     return c.json({ error: 'driverMemory must be a memory size such as "1g"' }, 400)
   }
+  const driverMemory = normalizeMemory(driverMemoryRaw)
   const executorMemoryRaw = body.executorMemory === undefined ? '1g' : body.executorMemory
-  const executorMemoryBytes = typeof executorMemoryRaw === 'string' ? parseMemoryToBytes(executorMemoryRaw) : null
+  if (typeof executorMemoryRaw !== 'string') {
+    return c.json({ error: 'executorMemory must be a memory size such as "1g"' }, 400)
+  }
+  const executorMemoryBytes = parseMemoryToBytes(executorMemoryRaw)
   if (executorMemoryBytes === null) {
     return c.json({ error: 'executorMemory must be a memory size such as "1g"' }, 400)
   }
   if (executorMemoryBytes > MAX_EXECUTOR_MEMORY_BYTES) {
     return c.json({ error: 'executorMemory exceeds the 1.5g limit' }, 400)
   }
+  const executorMemory = normalizeMemory(executorMemoryRaw)
 
   // Extra conf section: non-reserved key/value pairs are merged after the platform fixed conf.
   const userConf: Record<string, string> = {}
@@ -394,8 +422,8 @@ livy.post('/:id/livy/batches', async (c) => {
   const livyPayload: Record<string, unknown> = {
     file: file.file,
     conf: { ...FIXED_LIVY_CONF, 'spark.cores.max': '2', ...userConf },
-    driverMemory: driverMemoryRaw,
-    executorMemory: executorMemoryRaw,
+    driverMemory,
+    executorMemory,
     ...dependencyArrays,
   }
   let className: string | null = null
