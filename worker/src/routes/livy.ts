@@ -10,10 +10,10 @@ import { type Permission, permissionRank } from '../lib/sql-guard'
 import { requireAuth } from '../middleware/auth'
 import type { DatabaseRow, Env, LivyBatchRow, Variables } from '../types'
 
-// ── Livy Forwarding Layer (Sessions / Statements / Batches / Logs) ───────────
+// ── Livy Forwarding Layer (Batches / Logs) ───────────────────────────────────
 // Proxies requests to a Spark Livy 0.8.0 instance using the stored platform token.
 // Fixed configuration: spark.hadoop.hive.metastore.schema.verification=false is
-// injected into POST /sessions and POST /batches on the server side.
+// injected into POST /batches on the server side.
 // Credentials and internal URLs are never echoed to clients or logs.
 
 const livy = new Hono<{ Bindings: Env; Variables: Variables }>()
@@ -24,8 +24,6 @@ type Ctx = Context<{ Bindings: Env; Variables: Variables }>
 export const FIXED_LIVY_CONF = {
   'spark.hadoop.hive.metastore.schema.verification': 'false',
 }
-
-const ALLOWED_LIVY_KINDS = new Set(['spark', 'pyspark', 'sql'])
 
 interface ResolvedLivyTarget {
   databaseId: string
@@ -155,94 +153,6 @@ async function livyFetch(
 
   return { ok: res.ok, status: res.status, data }
 }
-
-// ── Session management ──────────────────────────────────────────────────────
-
-livy.post('/:id/livy/sessions', async (c) => {
-  const target = await resolveLivyTarget(c, c.req.param('id'), 'write')
-  if (target instanceof Response) return target
-
-  const body = await c.req.json<{ kind?: unknown }>().catch(() => null)
-  let kind = 'spark'
-  if (body && body.kind !== undefined) {
-    if (typeof body.kind !== 'string' || !ALLOWED_LIVY_KINDS.has(body.kind.trim())) {
-      return c.json({ error: 'Invalid kind: must be spark, pyspark, or sql' }, 400)
-    }
-    kind = body.kind.trim()
-  }
-
-  const res = await livyFetch(target, '/sessions', {
-    method: 'POST',
-    body: {
-      kind,
-      conf: { ...FIXED_LIVY_CONF },
-    },
-  })
-
-  return c.json(res.data, res.status as 200)
-})
-
-livy.get('/:id/livy/sessions/:sessionId', async (c) => {
-  const target = await resolveLivyTarget(c, c.req.param('id'), 'read')
-  if (target instanceof Response) return target
-
-  const sessionId = encodeURIComponent(c.req.param('sessionId'))
-  const res = await livyFetch(target, `/sessions/${sessionId}`)
-  if (res.status === 404) return c.json({ error: 'Session not found' }, 404)
-  return c.json(res.data, res.status as 200)
-})
-
-livy.delete('/:id/livy/sessions/:sessionId', async (c) => {
-  const target = await resolveLivyTarget(c, c.req.param('id'), 'write')
-  if (target instanceof Response) return target
-
-  const sessionId = encodeURIComponent(c.req.param('sessionId'))
-  const res = await livyFetch(target, `/sessions/${sessionId}`, { method: 'DELETE' })
-  if (res.status === 404) return c.json({ error: 'Session not found' }, 404)
-  if (res.ok) return c.json({ message: 'Deleted' })
-  return c.json(res.data, res.status as 200)
-})
-
-// ── Interactive statement execution ─────────────────────────────────────────
-
-livy.post('/:id/livy/sessions/:sessionId/statements', async (c) => {
-  const target = await resolveLivyTarget(c, c.req.param('id'), 'write')
-  if (target instanceof Response) return target
-
-  const body = await c.req.json<{ code?: unknown; kind?: unknown }>().catch(() => null)
-  if (!body || typeof body.code !== 'string' || !body.code.trim()) {
-    return c.json({ error: 'code is required' }, 400)
-  }
-
-  const sessionId = encodeURIComponent(c.req.param('sessionId'))
-  const livyPayload: Record<string, unknown> = {
-    code: body.code,
-  }
-  if (body.kind !== undefined) {
-    if (typeof body.kind !== 'string' || !ALLOWED_LIVY_KINDS.has(body.kind.trim())) {
-      return c.json({ error: 'Invalid kind: must be spark, pyspark, or sql' }, 400)
-    }
-    livyPayload.kind = body.kind.trim()
-  }
-
-  const res = await livyFetch(target, `/sessions/${sessionId}/statements`, {
-    method: 'POST',
-    body: livyPayload,
-  })
-  if (res.status === 404) return c.json({ error: 'Session not found' }, 404)
-  return c.json(res.data, res.status as 200)
-})
-
-livy.get('/:id/livy/sessions/:sessionId/statements/:statementId', async (c) => {
-  const target = await resolveLivyTarget(c, c.req.param('id'), 'read')
-  if (target instanceof Response) return target
-
-  const sessionId = encodeURIComponent(c.req.param('sessionId'))
-  const statementId = encodeURIComponent(c.req.param('statementId'))
-  const res = await livyFetch(target, `/sessions/${sessionId}/statements/${statementId}`)
-  if (res.status === 404) return c.json({ error: 'Statement not found' }, 404)
-  return c.json(res.data, res.status as 200)
-})
 
 // ── Batch job submission and monitoring ──────────────────────────────────────
 
