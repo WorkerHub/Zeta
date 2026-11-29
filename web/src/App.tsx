@@ -1,9 +1,9 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { lazy, Suspense } from 'react'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuthContext } from './hooks/useAuth'
+import { useLocale } from './hooks/useLocale'
 import { useTheme } from './hooks/useTheme'
 import { ThemeColorProvider, useThemeColor } from './hooks/useThemeColor'
-import { useLocale } from './hooks/useLocale'
 
 const Login = lazy(() => import('./pages/Login'))
 const Register = lazy(() => import('./pages/Register'))
@@ -19,6 +19,7 @@ const AboutPage = lazy(() => import('./pages/About'))
 const AdminPage = lazy(() => import('./pages/admin/AdminLayout'))
 const SparkJobsPage = lazy(() => import('./pages/SparkJobs'))
 const SparkJobSubmitPage = lazy(() => import('./pages/SparkJobSubmit'))
+const SparkJobsLayout = lazy(() => import('./pages/SparkJobsLayout'))
 
 function RouteLoading() {
   const { t } = useLocale()
@@ -100,21 +101,16 @@ export default function App() {
                 }
               />
               <Route
-                path="/datasources/:id/spark-jobs/new"
-                element={
-                  <PrivateRoute>
-                    <SparkJobSubmitPage />
-                  </PrivateRoute>
-                }
-              />
-              <Route
                 path="/datasources/:id/spark-jobs"
                 element={
                   <PrivateRoute>
-                    <SparkJobsPage />
+                    <SparkJobsLayout />
                   </PrivateRoute>
                 }
-              />
+              >
+                <Route index element={<SparkJobsPage />} />
+                <Route path="new" element={<SparkJobSubmitPage />} />
+              </Route>
               <Route
                 path="/admin/*"
                 element={

@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowLeft, ChevronDown, Info, Loader2, Play } from 'lucide-react'
+import { AlertCircle, ChevronDown, Info, Loader2, Play } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import KeyValueEditor from '../components/KeyValueEditor'
@@ -107,12 +107,6 @@ export default function SparkJobSubmitPage() {
 
   return (
     <div className="min-h-screen bg-ink-50">
-      <header className="px-6 py-3 border-b border-ink-200 flex items-center gap-2.5 bg-ink-0">
-        <button type="button" onClick={() => navigate(-1)} className="btn-ghost btn-sm gap-1.5">
-          <ArrowLeft size={14} /> {t('livy.back')}
-        </button>
-      </header>
-
       <div className="max-w-2xl mx-auto px-6 py-8">
         <h1 className="text-heading text-ink-950 mb-6">{t('livy.submit_page_title')}</h1>
 
