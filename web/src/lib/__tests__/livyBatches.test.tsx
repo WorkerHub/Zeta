@@ -251,7 +251,7 @@ describe('LivyBatchesPanel', () => {
         },
       ],
     })
-    vi.mocked(livyApi.terminateBatch).mockResolvedValue({ message: 'ok' })
+    vi.mocked(livyApi.terminateBatch).mockResolvedValue({ status: 'killed' })
 
     render(<LivyBatchesPanel databaseId="db-1" />)
 
@@ -270,7 +270,9 @@ describe('LivyBatchesPanel', () => {
 
   it('shows the backend rejection message verbatim when submit is rejected', async () => {
     vi.mocked(livyApi.listBatches).mockResolvedValue({ results: [] })
-    vi.mocked(livyApi.submitBatch).mockRejectedValue(new Error('Only one batch may run at a time.'))
+    vi.mocked(livyApi.submitBatch).mockRejectedValue(
+      new Error('A batch job is already running for this Spark database. Wait for it to finish, or terminate it first.')
+    )
 
     render(<LivyBatchesPanel databaseId="db-1" />)
 
@@ -281,7 +283,11 @@ describe('LivyBatchesPanel', () => {
     fireEvent.click(submitBtn)
 
     await waitFor(() => {
-      expect(screen.getByText('Only one batch may run at a time.')).toBeDefined()
+      expect(
+        screen.getByText(
+          'A batch job is already running for this Spark database. Wait for it to finish, or terminate it first.'
+        )
+      ).toBeDefined()
     })
   })
 })
