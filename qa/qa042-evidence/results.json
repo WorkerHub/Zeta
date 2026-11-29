@@ -1,0 +1,236 @@
+{
+  "todo": "42",
+  "phase": "retest-after-41",
+  "base": "https://zeta.pama.workers.dev",
+  "started_at": "2026-11-29T06:40:21.744Z",
+  "login_api_status": 200,
+  "after_login_url": "https://zeta.pama.workers.dev/query",
+  "final_url": "https://zeta.pama.workers.dev/query",
+  "login_form_error": null,
+  "typed_to_fill": false,
+  "checks": [
+    {
+      "id": "QA042-login-ok",
+      "name": "QA 账户登录成功并到达 Query 页（前置条件）",
+      "pass": true,
+      "detail": "login api=200; 落地=https://zeta.pama.workers.dev/query; 最终=https://zeta.pama.workers.dev/query; 编辑器可见=true; 空编辑器补字=false; 表单错误=无"
+    },
+    {
+      "id": "QA042-editor-font-jetbrains",
+      "name": "① 代码面(CodeMirror .cm-line)渲染字体为 JetBrains Mono（CDP rendered fonts, isCustomFont:true）",
+      "pass": true,
+      "detail": "lines={\"found\":true,\"count\":1,\"nodes\":[[{\"familyName\":\"JetBrains Mono\",\"postScriptName\":\"JetBrainsMono-Regular\",\"isCustomFont\":true,\"glyphCount\":8}]]}; attempts=[{\"found\":true,\"first\":[{\"familyName\":\"JetBrains Mono\",\"postScriptName\":\"JetBrainsMono-Regular\",\"isCustomFont\":true,\"glyphCount\":8}]}]; computed={\"editor\":\"\\\"JetBrains Mono\\\", monospace\",\"scroller\":\"\\\"JetBrains Mono\\\", ui-monospace, SFMono-Regular, Menlo, monospace\",\"line\":\"\\\"JetBrains Mono\\\", ui-monospace, SFMono-Regular, Menlo, monospace\"}; face 终态=[\"JetBrains Mono/400/normal:unloaded\",\"JetBrains Mono/400/normal:unloaded\",\"JetBrains Mono/400/normal:unloaded\",\"JetBrains Mono/400/normal:unloaded\",\"JetBrains Mono/400/normal:unloaded\",\"JetBrains Mono/400/normal:loaded\",\"JetBrains Mono/500/normal:unloaded\",\"JetBrains Mono/500/normal:unloaded\",\"JetBrains Mono/500/normal:unloaded\",\"JetBrains Mono/500/normal:unloaded\",\"JetBrains Mono/500/normal:unloaded\",\"JetBrains Mono/500/normal:unloaded\"]"
+    },
+    {
+      "id": "QA042-csp-connect-src",
+      "name": "②a 控制台(含SW上下文)无 connect-src CSP 报错",
+      "pass": true,
+      "detail": "connect-src 类=0; 全部 console=1"
+    },
+    {
+      "id": "QA042-csp-font-src",
+      "name": "②b 控制台(含SW上下文)无 font-src CSP 报错（含 data: 字体拦截）",
+      "pass": true,
+      "detail": "font-src 类=0"
+    },
+    {
+      "id": "QA042-net-font-same-origin",
+      "name": "③a 全部字体请求同源 /assets/* 且加载成功(200/304)，body 完成",
+      "pass": true,
+      "detail": "字体请求(响应)=[{\"u\":\"/assets/inter-latin-400-normal-C38fXH4l.woff2\",\"s\":200,\"t\":\"font/woff2\"},{\"u\":\"/assets/inter-latin-600-normal-LgqL8muc.woff2\",\"s\":200,\"t\":\"font/woff2\"},{\"u\":\"/assets/inter-latin-500-normal-Cerq10X2.woff2\",\"s\":200,\"t\":\"font/woff2\"},{\"u\":\"/assets/jetbrains-mono-latin-400-normal-V6pRDFza.woff2\",\"s\":200,\"t\":\"font/woff2\"}]; body完成=[\"/assets/inter-latin-400-normal-C38fXH4l.woff2\",\"/assets/inter-latin-600-normal-LgqL8muc.woff2\",\"/assets/inter-latin-500-normal-Cerq10X2.woff2\",\"/assets/jetbrains-mono-latin-400-normal-V6pRDFza.woff2\"]"
+    },
+    {
+      "id": "QA042-net-no-google-fonts",
+      "name": "③b 0 次 fonts.googleapis.com / fonts.gstatic.com 请求（页面+SW）",
+      "pass": true,
+      "detail": "命中=0 []"
+    },
+    {
+      "id": "QA042-net-no-data-font",
+      "name": "③c 无 data: 字体请求、无 data: font 拦截",
+      "pass": true,
+      "detail": "data: 请求=0"
+    },
+    {
+      "id": "QA042-face-terminal",
+      "name": "支撑：JetBrains Mono face 无悬挂 loading（unloaded 为未命中子集的正常终态）且被用 face 已 loaded",
+      "pass": true,
+      "detail": "终态=[\"JetBrains Mono/400/normal:unloaded\",\"JetBrains Mono/400/normal:unloaded\",\"JetBrains Mono/400/normal:unloaded\",\"JetBrains Mono/400/normal:unloaded\",\"JetBrains Mono/400/normal:unloaded\",\"JetBrains Mono/400/normal:loaded\",\"JetBrains Mono/500/normal:unloaded\",\"JetBrains Mono/500/normal:unloaded\",\"JetBrains Mono/500/normal:unloaded\",\"JetBrains Mono/500/normal:unloaded\",\"JetBrains Mono/500/normal:unloaded\",\"JetBrains Mono/500/normal:unloaded\"]; fonts.ready=true"
+    },
+    {
+      "id": "QA042-no-unexpected-console",
+      "name": "支撑：除 CF challenge 与 401-403 探测（均预期）外无其他 console error/warning",
+      "pass": true,
+      "detail": "buckets={\"expected-401-403-probe\":1}; detail=[{\"target\":\"page(playwright)\",\"text\":\"error: Failed to load resource: the server responded with a status of 401 ()\"}]"
+    }
+  ],
+  "computedFontFamily": {
+    "editor": "\"JetBrains Mono\", monospace",
+    "scroller": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, Menlo, monospace",
+    "line": "\"JetBrains Mono\", ui-monospace, SFMono-Regular, Menlo, monospace"
+  },
+  "editorLines": {
+    "found": true,
+    "count": 1,
+    "nodes": [
+      [
+        {
+          "familyName": "JetBrains Mono",
+          "postScriptName": "JetBrainsMono-Regular",
+          "isCustomFont": true,
+          "glyphCount": 8
+        }
+      ]
+    ]
+  },
+  "monoSecondSurface": {
+    "els": [],
+    "fonts": null
+  },
+  "sansObservation": {
+    "pick": {
+      "tag": "SPAN",
+      "ti": 1,
+      "text": "Zeta",
+      "fam": "Inter, ui-sans-serif, system-ui, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", \"Noto Sans CJK SC\", sans-serif"
+    },
+    "found": true,
+    "fonts": [
+      {
+        "familyName": "Inter Medium",
+        "postScriptName": "Inter-Medium",
+        "isCustomFont": true,
+        "glyphCount": 4
+      }
+    ]
+  },
+  "consoleAll": [
+    {
+      "target": "page(playwright)",
+      "text": "error: Failed to load resource: the server responded with a status of 401 ()"
+    }
+  ],
+  "consoleBuckets": {
+    "expected-401-403-probe": 1
+  },
+  "fontRequests": [
+    {
+      "via": "page",
+      "url": "https://zeta.pama.workers.dev/assets/inter-latin-400-normal-C38fXH4l.woff2",
+      "rtype": "font",
+      "status": 200,
+      "ctype": "font/woff2"
+    },
+    {
+      "via": "page",
+      "url": "https://zeta.pama.workers.dev/assets/inter-latin-600-normal-LgqL8muc.woff2",
+      "rtype": "font",
+      "status": 200,
+      "ctype": "font/woff2"
+    },
+    {
+      "via": "page",
+      "url": "https://zeta.pama.workers.dev/assets/inter-latin-500-normal-Cerq10X2.woff2",
+      "rtype": "font",
+      "status": 200,
+      "ctype": "font/woff2"
+    },
+    {
+      "via": "page",
+      "url": "https://zeta.pama.workers.dev/assets/jetbrains-mono-latin-400-normal-V6pRDFza.woff2",
+      "rtype": "font",
+      "status": 200,
+      "ctype": "font/woff2"
+    }
+  ],
+  "fontBodyFinished": [
+    "/assets/inter-latin-400-normal-C38fXH4l.woff2",
+    "/assets/inter-latin-600-normal-LgqL8muc.woff2",
+    "/assets/inter-latin-500-normal-Cerq10X2.woff2",
+    "/assets/jetbrains-mono-latin-400-normal-V6pRDFza.woff2"
+  ],
+  "fontFaceStates": [
+    "Inter/400/normal:unloaded",
+    "Inter/400/normal:unloaded",
+    "Inter/400/normal:unloaded",
+    "Inter/400/normal:unloaded",
+    "Inter/400/normal:unloaded",
+    "Inter/400/normal:unloaded",
+    "Inter/400/normal:loaded",
+    "Inter/500/normal:unloaded",
+    "Inter/500/normal:unloaded",
+    "Inter/500/normal:unloaded",
+    "Inter/500/normal:unloaded",
+    "Inter/500/normal:unloaded",
+    "Inter/500/normal:unloaded",
+    "Inter/500/normal:loaded",
+    "Inter/600/normal:unloaded",
+    "Inter/600/normal:unloaded",
+    "Inter/600/normal:unloaded",
+    "Inter/600/normal:unloaded",
+    "Inter/600/normal:unloaded",
+    "Inter/600/normal:unloaded",
+    "Inter/600/normal:loaded",
+    "Inter/700/normal:unloaded",
+    "Inter/700/normal:unloaded",
+    "Inter/700/normal:unloaded",
+    "Inter/700/normal:unloaded",
+    "Inter/700/normal:unloaded",
+    "Inter/700/normal:unloaded",
+    "Inter/700/normal:unloaded",
+    "JetBrains Mono/400/normal:unloaded",
+    "JetBrains Mono/400/normal:unloaded",
+    "JetBrains Mono/400/normal:unloaded",
+    "JetBrains Mono/400/normal:unloaded",
+    "JetBrains Mono/400/normal:unloaded",
+    "JetBrains Mono/400/normal:loaded",
+    "JetBrains Mono/500/normal:unloaded",
+    "JetBrains Mono/500/normal:unloaded",
+    "JetBrains Mono/500/normal:unloaded",
+    "JetBrains Mono/500/normal:unloaded",
+    "JetBrains Mono/500/normal:unloaded",
+    "JetBrains Mono/500/normal:unloaded"
+  ],
+  "faceTimeline": null,
+  "googleRequests": [],
+  "apiResponses": [
+    {
+      "url": "/api/auth/refresh",
+      "status": 401
+    },
+    {
+      "url": "/api/auth/register-status",
+      "status": 200
+    },
+    {
+      "url": "/api/auth/login",
+      "status": 200
+    },
+    {
+      "url": "/api/profile/theme-color",
+      "status": 200
+    },
+    {
+      "url": "/api/notebooks",
+      "status": 200
+    },
+    {
+      "url": "/api/databases",
+      "status": 200
+    },
+    {
+      "url": "/api/notebooks/550d2bf5-d04d-4a94-9e03-e281f1ee0cbf/runs?limit=50",
+      "status": 200
+    }
+  ],
+  "requestfailed": [],
+  "swState": [
+    {
+      "scope": "https://zeta.pama.workers.dev/",
+      "active": {
+        "scriptURL": "https://zeta.pama.workers.dev/sw.js",
+        "state": "activating"
+      }
+    }
+  ]
+}
