@@ -247,6 +247,8 @@ describe('Livy Batches API', () => {
         'spark.hadoop.hive.metastore.schema.verification': 'false',
         'spark.cores.max': '2',
       },
+      driverMemory: '1g',
+      executorMemory: '1g',
     })
 
     // Verify database row was inserted into livy_batches
@@ -519,6 +521,216 @@ describe('Livy Batches API', () => {
       expect(logRes.status).toBe(404)
       expect(((await logRes.json()) as { error: string }).error).toBe('Batch not found')
     }
+    expect(capturedCalls).toHaveLength(0)
+  })
+
+  it('POST /batches forwards the four dependency arrays and defaults resource memory to 1g', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    mockFetchHandler = (url) => {
+      if (url === `${LIVY_URL}/batches`) {
+        return new Response(JSON.stringify({ id: 43, state: 'starting' }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+
+    const res = await callWorker(
+      env,
+      `/api/databases/${sparkDbId}/livy/batches`,
+      postJson(
+        {
+          file: 'hdfs:///app.jar',
+          jars: ['hdfs:///lib/a.jar', 'hdfs:///lib/b.jar'],
+          files: ['hdfs:///data/input.csv'],
+          pyFiles: ['hdfs:///py/helper.py'],
+          archives: ['hdfs:///arch/extra.zip'],
+        },
+        { headers: await bearer(env, 'u1', 'member') }
+      )
+    )
+    expect(res.status).toBe(201)
+    expect(capturedCalls[capturedCalls.length - 1]!.body).toMatchObject({
+      file: 'hdfs:///app.jar',
+      jars: ['hdfs:///lib/a.jar', 'hdfs:///lib/b.jar'],
+      files: ['hdfs:///data/input.csv'],
+      pyFiles: ['hdfs:///py/helper.py'],
+      archives: ['hdfs:///arch/extra.zip'],
+      driverMemory: '1g',
+      executorMemory: '1g',
+    })
+  })
+
+  it('POST /batches enforces the executorMemory 1.5g limit', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    const u1Headers = await bearer(env, 'u1', 'member')
+
+    // Over the limit -> rejected before any upstream POST.
+    for (const bad of ['1.6g', '2g', '1537m']) {
+      const res = await callWorker(
+        env,
+        `/api/databases/${sparkDbId}/livy/batches`,
+        postJson({ file: 'hdfs:///app.jar', executorMemory: bad }, { headers: u1Headers })
+      )
+      expect(res.status).toBe(400)
+      expect(((await res.json()) as { error: string }).error).toContain('executorMemory')
+    }
+    expect(capturedCalls.filter((c) => c.method === 'POST' && c.url === `${LIVY_URL}/batches`)).toHaveLength(0)
+
+    // Exactly the limit is allowed.
+    mockFetchHandler = (url) => {
+      if (url === `${LIVY_URL}/batches`) {
+        return new Response(JSON.stringify({ id: 44, state: 'starting' }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+    const okRes = await callWorker(
+      env,
+      `/api/databases/${sparkDbId}/livy/batches`,
+      postJson({ file: 'hdfs:///app.jar', executorMemory: '1.5g' }, { headers: u1Headers })
+    )
+    expect(okRes.status).toBe(201)
+    expect(capturedCalls[capturedCalls.length - 1]!.body).toMatchObject({ executorMemory: '1.5g' })
+  })
+
+  it('POST /batches rejects malformed driverMemory/executorMemory', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    const u1Headers = await bearer(env, 'u1', 'member')
+
+    for (const bad of ['abc', '-1g', '1.5.0g', 'g']) {
+      const res = await callWorker(
+        env,
+        `/api/databases/${sparkDbId}/livy/batches`,
+        postJson({ file: 'hdfs:///app.jar', executorMemory: bad }, { headers: u1Headers })
+      )
+      expect(res.status).toBe(400)
+      expect(((await res.json()) as { error: string }).error).toContain('executorMemory')
+    }
+
+    const driverRes = await callWorker(
+      env,
+      `/api/databases/${sparkDbId}/livy/batches`,
+      postJson({ file: 'hdfs:///app.jar', driverMemory: 'xyz' }, { headers: u1Headers })
+    )
+    expect(driverRes.status).toBe(400)
+    expect(((await driverRes.json()) as { error: string }).error).toContain('driverMemory')
+
+    expect(capturedCalls).toHaveLength(0)
+  })
+
+  it('POST /batches merges non-reserved conf entries after the fixed conf', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    mockFetchHandler = (url) => {
+      if (url === `${LIVY_URL}/batches`) {
+        return new Response(JSON.stringify({ id: 45, state: 'starting' }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+
+    const res = await callWorker(
+      env,
+      `/api/databases/${sparkDbId}/livy/batches`,
+      postJson(
+        {
+          file: 'hdfs:///app.jar',
+          conf: { 'spark.sql.shuffle.partitions': '200', 'spark.ui.enabled': 'true' },
+        },
+        { headers: await bearer(env, 'u1', 'member') }
+      )
+    )
+    expect(res.status).toBe(201)
+    expect(capturedCalls[capturedCalls.length - 1]!.body).toMatchObject({
+      conf: {
+        'spark.hadoop.hive.metastore.schema.verification': 'false',
+        'spark.cores.max': '2',
+        'spark.sql.shuffle.partitions': '200',
+        'spark.ui.enabled': 'true',
+      },
+    })
+  })
+
+  it('POST /batches rejects conf keys that collide with platform reserved keys', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    const u1Headers = await bearer(env, 'u1', 'member')
+
+    const reserved = [
+      'spark.master',
+      'spark.submit.deployMode',
+      'spark.cores.max',
+      'spark.hadoop.hive.metastore.schema.verification',
+    ]
+    for (const key of reserved) {
+      const res = await callWorker(
+        env,
+        `/api/databases/${sparkDbId}/livy/batches`,
+        postJson({ file: 'hdfs:///app.jar', conf: { [key]: 'x' } }, { headers: u1Headers })
+      )
+      expect(res.status).toBe(400)
+      expect(((await res.json()) as { error: string }).error).toContain(key)
+    }
+
+    const memDriverRes = await callWorker(
+      env,
+      `/api/databases/${sparkDbId}/livy/batches`,
+      postJson({ file: 'hdfs:///app.jar', conf: { 'spark.driver.memory': '2g' } }, { headers: u1Headers })
+    )
+    expect(memDriverRes.status).toBe(400)
+    expect(((await memDriverRes.json()) as { error: string }).error).toContain('driverMemory')
+
+    const memExecutorRes = await callWorker(
+      env,
+      `/api/databases/${sparkDbId}/livy/batches`,
+      postJson({ file: 'hdfs:///app.jar', conf: { 'spark.executor.memory': '2g' } }, { headers: u1Headers })
+    )
+    expect(memExecutorRes.status).toBe(400)
+    expect(((await memExecutorRes.json()) as { error: string }).error).toContain('executorMemory')
+
+    expect(capturedCalls.filter((c) => c.method === 'POST' && c.url === `${LIVY_URL}/batches`)).toHaveLength(0)
+  })
+
+  it('POST /batches rejects malformed dependency arrays and conf values', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    const u1Headers = await bearer(env, 'u1', 'member')
+
+    const jarNotArray = await callWorker(
+      env,
+      `/api/databases/${sparkDbId}/livy/batches`,
+      postJson({ file: 'hdfs:///app.jar', jars: 'hdfs:///a.jar' }, { headers: u1Headers })
+    )
+    expect(jarNotArray.status).toBe(400)
+    expect(((await jarNotArray.json()) as { error: string }).error).toContain('jars')
+
+    const jarBadItem = await callWorker(
+      env,
+      `/api/databases/${sparkDbId}/livy/batches`,
+      postJson({ file: 'hdfs:///app.jar', jars: [1] }, { headers: u1Headers })
+    )
+    expect(jarBadItem.status).toBe(400)
+    expect(((await jarBadItem.json()) as { error: string }).error).toContain('jars')
+
+    const confBadValue = await callWorker(
+      env,
+      `/api/databases/${sparkDbId}/livy/batches`,
+      postJson({ file: 'hdfs:///app.jar', conf: { 'spark.ui.enabled': 1 } }, { headers: u1Headers })
+    )
+    expect(confBadValue.status).toBe(400)
+    expect(((await confBadValue.json()) as { error: string }).error).toContain('spark.ui.enabled')
+
+    const confNotObject = await callWorker(
+      env,
+      `/api/databases/${sparkDbId}/livy/batches`,
+      postJson({ file: 'hdfs:///app.jar', conf: 'x' }, { headers: u1Headers })
+    )
+    expect(confNotObject.status).toBe(400)
+    expect(((await confNotObject.json()) as { error: string }).error).toContain('conf')
+
     expect(capturedCalls).toHaveLength(0)
   })
 })

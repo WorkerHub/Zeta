@@ -30,6 +30,48 @@ export const FIXED_LIVY_CONF = {
   'spark.hadoop.hive.metastore.schema.verification': 'false',
 }
 
+// Keys the platform owns. A user-supplied conf entry that collides with any of these rejects the
+// whole submission and names the offending key — we never silently override platform config.
+const RESERVED_CONF_KEYS = new Set([
+  'spark.master',
+  'spark.submit.deployMode',
+  'spark.cores.max',
+  'spark.hadoop.hive.metastore.schema.verification',
+  'spark.driver.memory',
+  'spark.executor.memory',
+])
+
+// The two memory keys are not just reserved: they map to the resource section fields.
+const MEMORY_CONF_KEYS = new Set(['spark.driver.memory', 'spark.executor.memory'])
+
+const MAX_EXECUTOR_MEMORY_BYTES = 1.5 * 1024 ** 3
+
+// Spark memory sizes: a decimal number with an optional unit suffix. Unitless values are bytes.
+const MEMORY_UNIT_BYTES: Record<string, number> = {
+  b: 1,
+  k: 1024,
+  kb: 1024,
+  m: 1024 ** 2,
+  mb: 1024 ** 2,
+  g: 1024 ** 3,
+  gb: 1024 ** 3,
+  t: 1024 ** 4,
+  tb: 1024 ** 4,
+  p: 1024 ** 5,
+  pb: 1024 ** 5,
+}
+
+function parseMemoryToBytes(value: string): number | null {
+  const match = /^(\d+(?:\.\d+)?)\s*([a-zA-Z]+)?$/.exec(value.trim())
+  if (!match) return null
+  const number = Number(match[1])
+  if (!Number.isFinite(number)) return null
+  const unit = (match[2] ?? 'b').toLowerCase()
+  const multiplier = MEMORY_UNIT_BYTES[unit]
+  if (multiplier === undefined) return null
+  return number * multiplier
+}
+
 // Terminal states the single-flight gate and the web UI agree on. Any other Livy state
 // (starting, running, idle, busy, recovering, not_started, …) is in-flight and blocks a
 // new submission for the same database.
@@ -235,14 +277,76 @@ livy.post('/:id/livy/batches', async (c) => {
   const target = await resolveLivyTarget(c, c.req.param('id'), 'write')
   if (target instanceof Response) return target
 
-  const body = await c.req.json<{ file?: unknown; className?: unknown; args?: unknown }>().catch(() => null)
+  const body = await c.req
+    .json<{
+      file?: unknown
+      className?: unknown
+      args?: unknown
+      jars?: unknown
+      files?: unknown
+      pyFiles?: unknown
+      archives?: unknown
+      driverMemory?: unknown
+      executorMemory?: unknown
+      conf?: unknown
+    }>()
+    .catch(() => null)
   if (!body || typeof body.file !== 'string' || !body.file.trim()) {
     return c.json({ error: 'file is required' }, 400)
   }
 
+  // Dependency arrays: optional string[] passed through to Livy under their original field names.
+  const dependencyArrays: Record<string, string[]> = {}
+  for (const field of ['jars', 'files', 'pyFiles', 'archives'] as const) {
+    const value = body[field]
+    if (value === undefined) continue
+    if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) {
+      return c.json({ error: `${field} must be an array of strings` }, 400)
+    }
+    dependencyArrays[field] = value as string[]
+  }
+
+  // Resource section: both fields default to 1g and are always forwarded.
+  const driverMemoryRaw = body.driverMemory === undefined ? '1g' : body.driverMemory
+  if (typeof driverMemoryRaw !== 'string' || parseMemoryToBytes(driverMemoryRaw) === null) {
+    return c.json({ error: 'driverMemory must be a memory size such as "1g"' }, 400)
+  }
+  const executorMemoryRaw = body.executorMemory === undefined ? '1g' : body.executorMemory
+  const executorMemoryBytes = typeof executorMemoryRaw === 'string' ? parseMemoryToBytes(executorMemoryRaw) : null
+  if (executorMemoryBytes === null) {
+    return c.json({ error: 'executorMemory must be a memory size such as "1g"' }, 400)
+  }
+  if (executorMemoryBytes > MAX_EXECUTOR_MEMORY_BYTES) {
+    return c.json({ error: 'executorMemory exceeds the 1.5g limit' }, 400)
+  }
+
+  // Extra conf section: non-reserved key/value pairs are merged after the platform fixed conf.
+  const userConf: Record<string, string> = {}
+  if (body.conf !== undefined) {
+    if (typeof body.conf !== 'object' || body.conf === null || Array.isArray(body.conf)) {
+      return c.json({ error: 'conf must be an object of string values' }, 400)
+    }
+    for (const [key, value] of Object.entries(body.conf as Record<string, unknown>)) {
+      if (RESERVED_CONF_KEYS.has(key)) {
+        if (MEMORY_CONF_KEYS.has(key)) {
+          const field = key === 'spark.driver.memory' ? 'driverMemory' : 'executorMemory'
+          return c.json({ error: `conf key "${key}" is reserved; set ${field} in the resource section instead` }, 400)
+        }
+        return c.json({ error: `conf key "${key}" is reserved and cannot be overridden` }, 400)
+      }
+      if (typeof value !== 'string') {
+        return c.json({ error: `conf value for "${key}" must be a string` }, 400)
+      }
+      userConf[key] = value
+    }
+  }
+
   const livyPayload: Record<string, unknown> = {
     file: body.file.trim(),
-    conf: { ...FIXED_LIVY_CONF, 'spark.cores.max': '2' },
+    conf: { ...FIXED_LIVY_CONF, 'spark.cores.max': '2', ...userConf },
+    driverMemory: driverMemoryRaw,
+    executorMemory: executorMemoryRaw,
+    ...dependencyArrays,
   }
   let className: string | null = null
   if (typeof body.className === 'string' && body.className.trim()) {
