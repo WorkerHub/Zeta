@@ -506,10 +506,10 @@ describe('DELETE /api/admin/databases/:id', () => {
     ).run()
 
     await e.DB.prepare(
-      `INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at)
-       VALUES ('b1', 'sp1', 1, 'u1', 'hdfs:///app1.jar', NULL, 1000),
-              ('b2', 'sp1', 2, 'u1', 'hdfs:///app2.jar', NULL, 2000),
-              ('b3', 'sp2', 1, 'u1', 'hdfs:///app3.jar', NULL, 3000)`
+      `INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status)
+       VALUES ('b1', 'sp1', 1, 'u1', 'hdfs:///app1.jar', NULL, 1000, 'running'),
+              ('b2', 'sp1', 2, 'u1', 'hdfs:///app2.jar', NULL, 2000, 'success'),
+              ('b3', 'sp2', 1, 'u1', 'hdfs:///app3.jar', NULL, 3000, 'running')`
     ).run()
 
     const res = await callWorker(e, '/api/admin/databases/sp1', {

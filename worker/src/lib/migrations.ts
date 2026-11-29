@@ -334,5 +334,20 @@ export function getMigrations(env: Pick<Env, 'TABLE_PREFIX'>): Migration[] {
         `CREATE INDEX IF NOT EXISTS idx_${T.livy_batches}_created ON ${T.livy_batches}(created_at)`,
       ].join(';\n'),
     },
+    {
+      // Livy single-flight: at most one non-terminal batch job per Spark database.
+      //
+      // `status` is the durable copy of the job state the single-flight gate reads. It defaults to
+      // 'starting' (the value POST /batches writes) so a row inserted before this migration reads
+      // as in-flight until the next list/detail refresh writes the live state back. The partial
+      // unique index is the authoritative gate: the INSERT on submit is what rejects a concurrent
+      // second submission atomically — a pre-existing non-terminal row makes the INSERT fail, so
+      // two simultaneous submits can never both register.
+      name: 'schema_v9',
+      sql: [
+        `ALTER TABLE ${T.livy_batches} ADD COLUMN status TEXT NOT NULL DEFAULT 'starting'`,
+        `CREATE UNIQUE INDEX IF NOT EXISTS idx_${T.livy_batches}_active ON ${T.livy_batches}(database_id) WHERE status NOT IN ('success','dead','killed','error','unknown')`,
+      ].join(';\n'),
+    },
   ]
 }
