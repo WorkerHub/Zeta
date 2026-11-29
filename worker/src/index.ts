@@ -14,6 +14,7 @@ import notebooks from './routes/notebooks'
 import admin from './routes/admin'
 import setup from './routes/setup'
 import sparkUi, { sparkUiApi } from './routes/spark-ui'
+import sparkHistory, { sparkHistoryApi } from './routes/spark-history'
 
 const app = new Hono<{ Bindings: Env; Variables: Variables }>()
 
@@ -58,6 +59,7 @@ app.route('/api/notebooks', notebooks)
 app.route('/api/admin', admin)
 app.route('/api/setup', setup)
 app.route('/api/spark-ui', sparkUiApi)
+app.route('/api/spark-history', sparkHistoryApi)
 
 // ── Health check ──────────────────────────────────────────────────────────────
 
@@ -68,6 +70,10 @@ app.all('/api/*', (c) => c.json({ error: 'Not found' }, 404))
 // ── Spark UI proxy ────────────────────────────────────────────────────────────
 
 app.route('/spark-ui', sparkUi)
+
+// ── History Server proxy ─────────────────────────────────────────────────────
+
+app.route('/spark-history', sparkHistory)
 
 // ── Serve SPA (Workers Assets fallback) ──────────────────────────────────────
 

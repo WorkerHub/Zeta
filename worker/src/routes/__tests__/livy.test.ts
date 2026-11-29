@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getMigrations } from '../../lib/migrations'
 import { sealSecret } from '../../lib/secrets'
 import type { Env } from '../../types'
+import { extractAppIdFromDriverLog } from '../livy'
 import { bearer, callWorker, fakeEnv, postJson } from './fakes'
 import { sqliteD1 } from './sqlite-d1'
 
@@ -232,7 +233,7 @@ describe('Livy Batches API', () => {
       file: 'hdfs:///apps/analytics.jar',
       class_name: 'org.example.Analytics',
       state: 'starting',
-      appId: 'app-batch-42',
+      appId: null,
     })
     expect(typeof json.id).toBe('string')
     expect(typeof json.created_at).toBe('number')
@@ -346,7 +347,7 @@ describe('Livy Batches API', () => {
       batch_id: 102,
       file: 'hdfs:///app2.jar',
       state: 'success',
-      appId: 'app-102',
+      appId: null,
     })
 
     // Expired job gracefully degrades to 'unknown'
@@ -378,6 +379,95 @@ describe('Livy Batches API', () => {
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ results: [] })
     expect(capturedCalls).toHaveLength(0)
+  })
+
+  it('parses the application id from the driver log on GET /batches/:batchId/log and surfaces it from the registry', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    await env.DB.prepare(`
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status)
+      VALUES ('b77', ?1, 77, 'u1', 'hdfs:///app77.jar', 'App77', 100, 'running')
+    `)
+      .bind(sparkDbId)
+      .run()
+
+    mockFetchHandler = (url) => {
+      if (url === `${LIVY_URL}/batches/77/log`) {
+        return new Response(
+          JSON.stringify({
+            id: 77,
+            from: 0,
+            size: 3,
+            total: 3,
+            log: [
+              '17/11/29 10:00:00 INFO Utils: Starting Spark',
+              '17/11/29 10:00:01 INFO StandaloneSchedulerBackend: Connected to Spark cluster with app ID app-20261129100001-0001',
+              '17/11/29 10:00:02 INFO StandaloneSchedulerBackend: Application registered',
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+
+    const logRes = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches/77/log`, {
+      headers: await bearer(env, 'u1', 'member'),
+    })
+    expect(logRes.status).toBe(200)
+    expect(await logRes.json()).toMatchObject({ id: 77 })
+
+    expect(
+      await env.DB.prepare('SELECT app_id FROM livy_batches WHERE id = ?1')
+        .bind('b77')
+        .first<{ app_id: string | null }>()
+    ).toEqual({ app_id: 'app-20261129100001-0001' })
+
+    // The list reads the registry value, never the Livy batch detail's own (untrustworthy) appId.
+    mockFetchHandler = (url) => {
+      if (url === `${LIVY_URL}/batches/77`) {
+        return new Response(JSON.stringify({ id: 77, state: 'running', appId: 'app-from-livy' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+    const listRes = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches`, {
+      headers: await bearer(env, 'u1', 'member'),
+    })
+    expect(listRes.status).toBe(200)
+    const listJson = (await listRes.json()) as { results: Array<Record<string, unknown>> }
+    expect(listJson.results[0]).toMatchObject({ batch_id: 77, appId: 'app-20261129100001-0001' })
+  })
+
+  it('does not set app_id when the driver log lacks the fixed app ID line', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    await env.DB.prepare(`
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status)
+      VALUES ('b78', ?1, 78, 'u1', 'hdfs:///app78.jar', 'App78', 100, 'running')
+    `)
+      .bind(sparkDbId)
+      .run()
+
+    mockFetchHandler = (url) => {
+      if (url === `${LIVY_URL}/batches/78/log`) {
+        return new Response(
+          JSON.stringify({ id: 78, from: 0, size: 1, total: 1, log: ['17/11/29 10:00:00 INFO Utils: no app id'] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+
+    const logRes = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches/78/log`, {
+      headers: await bearer(env, 'u1', 'member'),
+    })
+    expect(logRes.status).toBe(200)
+    expect(
+      await env.DB.prepare('SELECT app_id FROM livy_batches WHERE id = ?1')
+        .bind('b78')
+        .first<{ app_id: string | null }>()
+    ).toEqual({ app_id: null })
   })
 
   it('GET /batches/:batchId and GET /batches/:batchId/log forward to Livy', async () => {
@@ -871,5 +961,33 @@ describe('Livy error handling and credential safety', () => {
     expect(json400.error).not.toContain(LIVY_URL)
     expect(json400.error).not.toContain(LIVY_TOKEN)
     expect(json400.error).toContain('[redacted]')
+  })
+})
+
+describe('extractAppIdFromDriverLog', () => {
+  it('parses the fixed "Connected to Spark cluster with app ID" line and ignores everything else', () => {
+    expect(
+      extractAppIdFromDriverLog([
+        '17/11/29 10:00:00 INFO Utils: Starting Spark',
+        '17/11/29 10:00:01 INFO StandaloneSchedulerBackend: Connected to Spark cluster with app ID app-20261129-0001',
+        '17/11/29 10:00:02 INFO StandaloneSchedulerBackend: Application registered',
+      ])
+    ).toBe('app-20261129-0001')
+  })
+
+  it('returns null when the line is absent, the input is malformed, or not a string array', () => {
+    expect(extractAppIdFromDriverLog(['no app id here', 42])).toBeNull()
+    expect(extractAppIdFromDriverLog([])).toBeNull()
+    expect(extractAppIdFromDriverLog(null)).toBeNull()
+    expect(extractAppIdFromDriverLog(undefined)).toBeNull()
+    expect(extractAppIdFromDriverLog({ log: [] })).toBeNull()
+  })
+
+  it('tolerates variable spacing and stops at the next whitespace or quote', () => {
+    expect(
+      extractAppIdFromDriverLog([
+        'StandaloneSchedulerBackend:   Connected to Spark cluster with app ID app-abc-123 "extra"',
+      ])
+    ).toBe('app-abc-123')
   })
 })

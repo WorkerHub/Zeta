@@ -20,6 +20,8 @@ export interface SparkAccess {
   ui_platform_token?: string
   livy_url?: string
   livy_platform_token?: string
+  history_url?: string
+  history_platform_token?: string
 }
 
 export interface SparkAccessOk {
@@ -209,6 +211,63 @@ export function normalizeSparkAccess(input: unknown): SparkAccessResult {
     livy_platform_token = livyToken.token
   }
 
+  // History Server publish configuration (optional, paired exactly like the Spark UI and Livy
+  // fields: the platform token is a separate port credential, never derived from the others, and it
+  // only ever travels server-side).
+  const rawHistoryUrl = typeof payload.history_url === 'string' ? payload.history_url.trim() : ''
+  const rawHistoryToken =
+    typeof payload.history_platform_token === 'string' ? payload.history_platform_token.trim() : ''
+  const hasHistoryUrl = rawHistoryUrl.length > 0
+  const hasHistoryToken = rawHistoryToken.length > 0
+
+  if (hasHistoryUrl !== hasHistoryToken) {
+    return {
+      ok: false,
+      error: 'history_url and history_platform_token must be provided together, or both omitted.',
+    }
+  }
+
+  let history_url: string | undefined
+  let history_platform_token: string | undefined
+
+  if (hasHistoryUrl && hasHistoryToken) {
+    const historyToken = readToken(payload.history_platform_token, 'History Server platform token')
+    if (!historyToken.ok) return historyToken
+
+    if (rawHistoryUrl.length > MAX_URL_LENGTH) {
+      return { ok: false, error: 'The History Server publish URL is too long.' }
+    }
+
+    let parsedHistory: URL
+    try {
+      parsedHistory = new URL(rawHistoryUrl)
+    } catch {
+      return { ok: false, error: 'That is not a valid History Server publish URL.' }
+    }
+    if (parsedHistory.protocol !== 'https:') {
+      return { ok: false, error: 'The History Server publish URL must start with https://.' }
+    }
+    if (!parsedHistory.hostname) {
+      return { ok: false, error: 'The History Server publish URL is missing a host.' }
+    }
+    if (parsedHistory.username || parsedHistory.password) {
+      return {
+        ok: false,
+        error: 'The History Server publish URL must not carry a username or password.',
+      }
+    }
+    for (const key of parsedHistory.searchParams.keys()) {
+      if (!URL_TOKEN_PARAMETERS.has(key.toLowerCase())) continue
+      return {
+        ok: false,
+        error:
+          'The History Server publish URL carries an address token; paste it without the ?_token= part and enter the token as its own field.',
+      }
+    }
+    history_url = `${parsedHistory.origin}${parsedHistory.pathname.replace(/\/+$/, '')}`
+    history_platform_token = historyToken.token
+  }
+
   return {
     ok: true,
     access: {
@@ -217,6 +276,7 @@ export function normalizeSparkAccess(input: unknown): SparkAccessResult {
       app_token: app.token,
       ...(ui_url && ui_platform_token ? { ui_url, ui_platform_token } : {}),
       ...(livy_url && livy_platform_token ? { livy_url, livy_platform_token } : {}),
+      ...(history_url && history_platform_token ? { history_url, history_platform_token } : {}),
     },
     host: parsed.hostname,
   }
@@ -244,6 +304,17 @@ export function hasLivyConfig(access: unknown): boolean {
   )
 }
 
+export function hasHistoryServer(access: unknown): boolean {
+  if (!access || typeof access !== 'object') return false
+  const a = access as Record<string, unknown>
+  return (
+    typeof a.history_url === 'string' &&
+    a.history_url.trim().length > 0 &&
+    typeof a.history_platform_token === 'string' &&
+    a.history_platform_token.trim().length > 0
+  )
+}
+
 export async function checkDatabaseHasSparkUi(
   env: Env,
   row: { kind?: string | null; connection_secret?: string | null }
@@ -267,6 +338,20 @@ export async function checkHasLivy(
     const raw = await openSecret(env, row.connection_secret)
     const payload = JSON.parse(raw)
     return hasLivyConfig(payload)
+  } catch {
+    return false
+  }
+}
+
+export async function checkDatabaseHasHistoryServer(
+  env: Env,
+  row: { kind?: string | null; connection_secret?: string | null }
+): Promise<boolean> {
+  if (row.kind !== 'spark' || !row.connection_secret) return false
+  try {
+    const raw = await openSecret(env, row.connection_secret)
+    const payload = JSON.parse(raw)
+    return hasHistoryServer(payload)
   } catch {
     return false
   }

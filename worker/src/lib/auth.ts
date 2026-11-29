@@ -104,10 +104,21 @@ export interface SparkUiSessionPayload extends RegisteredClaims {
   type: 'spark_ui'
 }
 
+export interface HistoryServerSessionPayload extends RegisteredClaims {
+  sub: string
+  role: 'admin' | 'member'
+  db: string
+  jti: string
+  iat: number
+  exp: number
+  type: 'history_server'
+}
+
 const ACCESS_TTL = 15 * 60 // 15 min
 const REFRESH_TTL = 7 * 24 * 3600 // 7 days
 const PENDING_TTL = 10 * 60 // 10 min
 export const SPARK_UI_SESSION_TTL = 24 * 3600 // 24 hours
+export const HISTORY_SERVER_SESSION_TTL = 24 * 3600 // 24 hours
 
 async function hmacKey(secret: string): Promise<CryptoKey> {
   return crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
@@ -267,6 +278,35 @@ export async function verifySparkUiSessionToken(
   if (!token) return null
   const payload = await verifyJwt<SparkUiSessionPayload>(token, env)
   if (payload?.type !== 'spark_ui') return null
+  return payload
+}
+
+export async function createHistoryServerSessionToken(
+  args: { userId: string; role: 'admin' | 'member'; databaseId: string },
+  env: JwtEnv
+): Promise<string> {
+  const now = Math.floor(Date.now() / 1000)
+  return signJwt(
+    {
+      sub: args.userId,
+      role: args.role,
+      db: args.databaseId,
+      jti: crypto.randomUUID(),
+      iat: now,
+      exp: now + HISTORY_SERVER_SESSION_TTL,
+      type: 'history_server',
+    },
+    env
+  )
+}
+
+export async function verifyHistoryServerSessionToken(
+  token: string | undefined,
+  env: JwtEnv
+): Promise<HistoryServerSessionPayload | null> {
+  if (!token) return null
+  const payload = await verifyJwt<HistoryServerSessionPayload>(token, env)
+  if (payload?.type !== 'history_server') return null
   return payload
 }
 

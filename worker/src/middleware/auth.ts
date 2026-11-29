@@ -1,7 +1,7 @@
 import type { Context, MiddlewareHandler } from 'hono'
 import { getCookie } from 'hono/cookie'
 import type { Env, Variables } from '../types'
-import { verifyAccessToken, verifySparkUiSessionToken } from '../lib/auth'
+import { verifyAccessToken, verifyHistoryServerSessionToken, verifySparkUiSessionToken } from '../lib/auth'
 import { KV } from '../lib/kv'
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>
@@ -14,6 +14,27 @@ async function authenticate(c: Ctx) {
     const cookie = getCookie(c, 'spark_ui_session')
     if (cookie) {
       const session = await verifySparkUiSessionToken(cookie, c.env)
+      if (session) {
+        const invalidatedAt = await c.env.KV.get(KV.sessionInvalidatedAt(session.sub))
+        if (!invalidatedAt || session.iat > parseInt(invalidatedAt, 10)) {
+          return {
+            sub: session.sub,
+            role: session.role,
+            iat: session.iat,
+            exp: session.exp,
+            type: 'access' as const,
+            jti: session.jti,
+          }
+        }
+      }
+    }
+  }
+
+  const isSparkHistory = c.req.path.startsWith('/spark-history')
+  if (isSparkHistory) {
+    const cookie = getCookie(c, 'spark_history_session')
+    if (cookie) {
+      const session = await verifyHistoryServerSessionToken(cookie, c.env)
       if (session) {
         const invalidatedAt = await c.env.KV.get(KV.sessionInvalidatedAt(session.sub))
         if (!invalidatedAt || session.iat > parseInt(invalidatedAt, 10)) {

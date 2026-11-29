@@ -349,5 +349,13 @@ export function getMigrations(env: Pick<Env, 'TABLE_PREFIX'>): Migration[] {
         `CREATE UNIQUE INDEX IF NOT EXISTS idx_${T.livy_batches}_active ON ${T.livy_batches}(database_id) WHERE status NOT IN ('success','dead','killed','error','unknown')`,
       ].join(';\n'),
     },
+    {
+      // Spark History Server association: the application id is not available from the Livy batch
+      // state (it is null in client mode), so it is parsed from the driver log and stored here when
+      // found. Nullable: a batch whose log has not yielded the fixed "Connected to Spark cluster
+      // with app ID app-…" line reads as null (no appId).
+      name: 'schema_v10',
+      sql: `ALTER TABLE ${T.livy_batches} ADD COLUMN app_id TEXT`,
+    },
   ]
 }

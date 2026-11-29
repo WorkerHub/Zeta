@@ -43,6 +43,22 @@ const isTerminalLivyState = (state: string): boolean =>
 const SINGLE_FLIGHT_ERROR =
   'A batch job is already running for this Spark database. Wait for it to finish, or terminate it first.'
 
+// The fixed driver-log line that carries the Spark application id in client mode:
+//   StandaloneSchedulerBackend: Connected to Spark cluster with app ID app-…
+// Livy returns logs as an array of strings. Parse the first match; nothing is produced when the
+// line is absent, so a batch whose log does not (yet) carry it keeps app_id null.
+const APP_ID_LOG_LINE = /StandaloneSchedulerBackend:\s*Connected to Spark cluster with app ID\s+(app-[^\s"']+)/i
+
+export function extractAppIdFromDriverLog(logs: unknown): string | null {
+  if (!Array.isArray(logs)) return null
+  for (const line of logs) {
+    if (typeof line !== 'string') continue
+    const match = line.match(APP_ID_LOG_LINE)
+    if (match?.[1]) return match[1]
+  }
+  return null
+}
+
 interface ResolvedLivyTarget {
   databaseId: string
   livyUrl: string
@@ -304,7 +320,9 @@ livy.post('/:id/livy/batches', async (c) => {
       id: recordId,
       batch_id: batchId,
       state: livyData.state ?? 'starting',
-      appId: livyData.appId ?? null,
+      // The Livy batch state's appId is null in client mode, so it is never trusted here; the
+      // application id is parsed from the driver log later and surfaced from the registry instead.
+      appId: null,
       file: body.file.trim(),
       class_name: className,
       created_at: ts,
@@ -328,7 +346,6 @@ livy.get('/:id/livy/batches', async (c) => {
     rows.results.map(async (row) => {
       const res = await livyFetch(target, `/batches/${encodeURIComponent(String(row.batch_id))}`)
       const state = await settleBatchStatus(c, row.id, res)
-      const d = res.ok && res.data && typeof res.data === 'object' ? (res.data as Record<string, unknown>) : null
       return {
         id: row.id,
         batch_id: row.batch_id,
@@ -336,7 +353,7 @@ livy.get('/:id/livy/batches', async (c) => {
         class_name: row.class_name,
         created_at: row.created_at,
         state,
-        appId: d !== null && typeof d.appId === 'string' ? d.appId : null,
+        appId: row.app_id ?? null,
       }
     })
   )
@@ -356,10 +373,10 @@ livy.get('/:id/livy/batches/:batchId', async (c) => {
 
   const T = tables(c.env)
   const batchRow = await c.env.DB.prepare(
-    `SELECT id FROM ${T.livy_batches} WHERE database_id = ?1 AND user_id = ?2 AND batch_id = ?3`
+    `SELECT id, app_id FROM ${T.livy_batches} WHERE database_id = ?1 AND user_id = ?2 AND batch_id = ?3`
   )
     .bind(target.databaseId, c.get('userId'), batchIdNum)
-    .first()
+    .first<{ id: string; app_id: string | null }>()
   if (!batchRow) return c.json({ error: 'Batch not found' }, 404)
 
   const batchId = encodeURIComponent(String(batchIdNum))
@@ -373,6 +390,8 @@ livy.get('/:id/livy/batches/:batchId', async (c) => {
     if (typeof d.state === 'string') {
       await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET status = ?1 WHERE id = ?2`).bind(d.state, batchRow.id).run()
     }
+    // The Livy batch detail's own appId is untrustworthy in client mode; surface the registry value.
+    return c.json({ ...d, appId: batchRow.app_id ?? null }, res.status as 200)
   }
   return c.json(res.data, res.status as 200)
 })
@@ -405,6 +424,15 @@ livy.get('/:id/livy/batches/:batchId/log', async (c) => {
   const batchId = encodeURIComponent(String(batchIdNum))
   const res = await livyFetch(target, `/batches/${batchId}/log${qs}`)
   if (res.status === 404) return c.json({ error: 'Batch not found' }, 404)
+
+  // The driver log is the authoritative source for the application id (the Livy batch state's
+  // appId is null in client mode). Parse it on the way out and store the result when found.
+  const logLines = res.data && typeof res.data === 'object' ? (res.data as Record<string, unknown>).log : undefined
+  const appId = extractAppIdFromDriverLog(logLines)
+  if (appId) {
+    await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET app_id = ?1 WHERE id = ?2`).bind(appId, batchRow.id).run()
+  }
+
   return c.json(res.data, res.status as 200)
 })
 

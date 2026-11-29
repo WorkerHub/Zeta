@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasLivyConfig, hasSparkUi, normalizeSparkAccess } from '../spark-access'
+import { hasHistoryServer, hasLivyConfig, hasSparkUi, normalizeSparkAccess } from '../spark-access'
 
 // A made-up published address: no real host or token appears here.
 
@@ -10,6 +10,8 @@ const UI_URL = 'https://spark-ui-4040.publish.example.dev'
 const UI_TOKEN = 'ui-platform-token-999'
 const LIVY_URL = 'https://livy-3f9a.publish.example.dev'
 const LIVY_TOKEN = 'livy-token-qwe456'
+const HISTORY_URL = 'https://history-18080.publish.example.dev'
+const HISTORY_TOKEN = 'history-token-asd789'
 
 const payload = (over: Record<string, unknown> = {}) => ({
   url: URL,
@@ -248,6 +250,99 @@ describe('normalizeSparkAccess', () => {
         expect(error).not.toContain(LIVY_URL)
         expect(error).not.toContain(LIVY_TOKEN)
       }
+    })
+  })
+
+  describe('history server fields', () => {
+    it('accepts valid history_url and history_platform_token and normalises the URL', () => {
+      const result = normalizeSparkAccess(
+        payload({
+          history_url: `${HISTORY_URL}/?x=1#frag`,
+          history_platform_token: `  ${HISTORY_TOKEN}  `,
+        })
+      )
+      expect(result.ok).toBe(true)
+      if (!result.ok) return
+      expect(result.access.history_url).toBe(HISTORY_URL)
+      expect(result.access.history_platform_token).toBe(HISTORY_TOKEN)
+      expect(hasHistoryServer(result.access)).toBe(true)
+    })
+
+    it('requires history_url and history_platform_token to be paired (both present or both absent)', () => {
+      const onlyUrl = normalizeSparkAccess(payload({ history_url: HISTORY_URL }))
+      expect(onlyUrl.ok).toBe(false)
+      expect(!onlyUrl.ok && onlyUrl.error).toContain('together')
+
+      const onlyToken = normalizeSparkAccess(payload({ history_platform_token: HISTORY_TOKEN }))
+      expect(onlyToken.ok).toBe(false)
+      expect(!onlyToken.ok && onlyToken.error).toContain('together')
+
+      const bothEmpty = normalizeSparkAccess(payload({ history_url: '  ', history_platform_token: '' }))
+      expect(bothEmpty.ok).toBe(true)
+      if (!bothEmpty.ok) return
+      expect(bothEmpty.access.history_url).toBeUndefined()
+      expect(bothEmpty.access.history_platform_token).toBeUndefined()
+      expect(hasHistoryServer(bothEmpty.access)).toBe(false)
+    })
+
+    it('refuses invalid History Server URL (http, credentials, address tokens, too long)', () => {
+      expect(
+        normalizeSparkAccess(
+          payload({ history_url: 'http://history.example.com', history_platform_token: HISTORY_TOKEN })
+        ).ok
+      ).toBe(false)
+      expect(
+        normalizeSparkAccess(
+          payload({ history_url: 'https://user:pass@history.example.com', history_platform_token: HISTORY_TOKEN })
+        ).ok
+      ).toBe(false)
+      expect(
+        normalizeSparkAccess(
+          payload({ history_url: `${HISTORY_URL}?_token=123`, history_platform_token: HISTORY_TOKEN })
+        ).ok
+      ).toBe(false)
+      expect(
+        normalizeSparkAccess(
+          payload({ history_url: `${HISTORY_URL}/${'a'.repeat(2048)}`, history_platform_token: HISTORY_TOKEN })
+        ).ok
+      ).toBe(false)
+    })
+
+    it('refuses invalid History Server platform token (whitespace, control characters, too long)', () => {
+      for (const token of ['a b', 'a\nb', 'a\tb', 'a\u0000b']) {
+        const res = normalizeSparkAccess(payload({ history_url: HISTORY_URL, history_platform_token: token }))
+        expect(res.ok).toBe(false)
+        expect(!res.ok && res.error).toContain('spaces or line breaks')
+      }
+
+      const tooLong = normalizeSparkAccess(
+        payload({ history_url: HISTORY_URL, history_platform_token: 'a'.repeat(4097) })
+      )
+      expect(tooLong.ok).toBe(false)
+    })
+
+    it('never echoes History Server URL or token in errors', () => {
+      const cases = [
+        payload({ history_url: 'http://history.example.com', history_platform_token: HISTORY_TOKEN }),
+        payload({ history_url: `${HISTORY_URL}?_token=secret`, history_platform_token: HISTORY_TOKEN }),
+        payload({ history_url: HISTORY_URL, history_platform_token: 'bad token' }),
+      ]
+      for (const input of cases) {
+        const result = normalizeSparkAccess(input)
+        expect(result.ok).toBe(false)
+        const error = (result as { error: string }).error
+        expect(error).not.toContain(HISTORY_URL)
+        expect(error).not.toContain(HISTORY_TOKEN)
+      }
+    })
+
+    it('hasHistoryServer correctly evaluates payloads', () => {
+      expect(hasHistoryServer(null)).toBe(false)
+      expect(hasHistoryServer({})).toBe(false)
+      expect(hasHistoryServer({ history_url: HISTORY_URL })).toBe(false)
+      expect(hasHistoryServer({ history_platform_token: HISTORY_TOKEN })).toBe(false)
+      expect(hasHistoryServer({ history_url: '', history_platform_token: HISTORY_TOKEN })).toBe(false)
+      expect(hasHistoryServer({ history_url: HISTORY_URL, history_platform_token: HISTORY_TOKEN })).toBe(true)
     })
   })
 })

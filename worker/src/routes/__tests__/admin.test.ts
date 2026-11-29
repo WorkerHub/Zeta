@@ -672,6 +672,7 @@ describe('POST /api/admin/setup', () => {
         { name: 'schema_v7', status: 'applied' },
         { name: 'schema_v8', status: 'applied' },
         { name: 'schema_v9', status: 'applied' },
+        { name: 'schema_v10', status: 'applied' },
       ],
       upgraded: [
         'schema_v1: applied',
@@ -683,6 +684,7 @@ describe('POST /api/admin/setup', () => {
         'schema_v7: applied',
         'schema_v8: applied',
         'schema_v9: applied',
+        'schema_v10: applied',
       ],
     })
     expect(calls.some((c) => c.sql.includes('CREATE TABLE IF NOT EXISTS users'))).toBe(true)
@@ -728,6 +730,7 @@ describe('POST /api/admin/setup', () => {
         { name: 'schema_v7', status: 'skipped' },
         { name: 'schema_v8', status: 'skipped' },
         { name: 'schema_v9', status: 'skipped' },
+        { name: 'schema_v10', status: 'skipped' },
       ],
     })
     expect(body).not.toHaveProperty('upgraded')

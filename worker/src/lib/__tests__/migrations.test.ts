@@ -41,6 +41,7 @@ describe('getMigrations', () => {
       'schema_v7',
       'schema_v8',
       'schema_v9',
+      'schema_v10',
     ])
     expect(migrations[0]!.sql).not.toMatch(/PRAGMA/)
     expect(migrations[0]!.sql).not.toMatch(/\bALTER TABLE\b/)
@@ -469,6 +470,7 @@ describe('schema_v8 (Livy batch job registrations)', () => {
       'class_name',
       'created_at',
       'status',
+      'app_id',
     ])
 
     const indexes = (
