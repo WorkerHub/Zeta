@@ -142,3 +142,30 @@ describe('LIVY_JARS_DIR injection', () => {
     expect(patchWrangler(template, { ...base, LIVY_JARS_DIR: '/team/jars' }).toml).not.toContain('PLACEHOLDER')
   })
 })
+
+describe('CRON_SCHEDULE / WAKER_SIGNING_KEY materialization', () => {
+  it('materialises the official Cron Trigger when no signing key is set', () => {
+    const { toml } = patchWrangler(template, { ...base, CRON_SCHEDULE: '0 0 * * *' })
+    expect(toml).toContain('crons = ["0 0 * * *"]')
+  })
+
+  it('keeps crons empty when WAKER_SIGNING_KEY is "false" (no scheduling)', () => {
+    const { toml } = patchWrangler(template, { ...base, CRON_SCHEDULE: '0 0 * * *', WAKER_SIGNING_KEY: 'false' })
+    expect(toml).toContain('crons = []')
+  })
+
+  it('keeps crons empty when a signing key is set (waker owns scheduling)', () => {
+    const { toml } = patchWrangler(template, { ...base, CRON_SCHEDULE: '0 0 * * *', WAKER_SIGNING_KEY: 'secret' })
+    expect(toml).toContain('crons = []')
+  })
+
+  it('keeps crons empty when CRON_SCHEDULE is unset', () => {
+    const { toml } = patchWrangler(template, base)
+    expect(toml).toContain('crons = []')
+  })
+
+  it('supports multiple comma-separated schedules', () => {
+    const { toml } = patchWrangler(template, { ...base, CRON_SCHEDULE: '0 0 * * *, 30 * * * *' })
+    expect(toml).toContain('crons = ["0 0 * * *", "30 * * * *"]')
+  })
+})

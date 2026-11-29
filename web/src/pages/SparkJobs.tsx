@@ -17,6 +17,7 @@ export default function SparkJobsPage() {
   const [logLines, setLogLines] = useState<string[]>([])
   const [logLoading, setLogLoading] = useState(false)
   const [logError, setLogError] = useState('')
+  const [logTruncated, setLogTruncated] = useState(false)
   const [terminatingBatchId, setTerminatingBatchId] = useState<string | number | null>(null)
   const [actionError, setActionError] = useState('')
   const [sparkUiError, setSparkUiError] = useState('')
@@ -45,10 +46,12 @@ export default function SparkJobsPage() {
     setActiveBatchId(batchId)
     setLogLoading(true)
     setLogError('')
+    setLogTruncated(false)
     try {
       const res = await livyApi.getBatchLog(id, batchId, { size: 100 })
       let lines = res.log || []
-      if (typeof res.total === 'number' && res.total > 100) {
+      // An archived body (terminal batch) is already the tail, so no second tail fetch is needed.
+      if (!res.archived && !res.truncated && typeof res.total === 'number' && res.total > 100) {
         const tail = await livyApi.getBatchLog(id, batchId, {
           from: Math.max(0, res.total - 100),
           size: 100,
@@ -56,6 +59,7 @@ export default function SparkJobsPage() {
         lines = tail.log || []
       }
       setLogLines(lines)
+      setLogTruncated(res.truncated === true)
     } catch (err) {
       setLogError(err instanceof Error ? err.message : t('errors.generic'))
     } finally {
@@ -219,9 +223,14 @@ export default function SparkJobsPage() {
                         <tr>
                           <td colSpan={4} className="bg-ink-950 text-ink-100 px-0 py-0">
                             <div className="flex items-center justify-between px-3 py-1.5 border-b border-ink-800 text-caption">
-                              <span className="font-mono text-micro text-ink-400">
-                                {t('livy.batch_logs')} · #{batchId}
-                              </span>
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono text-micro text-ink-400">
+                                  {t('livy.batch_logs')} · #{batchId}
+                                </span>
+                                {logTruncated && (
+                                  <span className="badge badge-warning text-micro">{t('livy.log_truncated')}</span>
+                                )}
+                              </div>
                               <div className="flex items-center gap-2">
                                 <button
                                   type="button"

@@ -357,5 +357,20 @@ export function getMigrations(env: Pick<Env, 'TABLE_PREFIX'>): Migration[] {
       name: 'schema_v10',
       sql: `ALTER TABLE ${T.livy_batches} ADD COLUMN app_id TEXT`,
     },
+    {
+      // Driver-log archive (log archiving): the driver text log is only held in Livy's memory, so a
+      // Livy restart loses old jobs' logs. Once a batch reaches a terminal state Zeta fetches the
+      // driver log and stores it here. `log_body` is the archived body (the tail when truncated);
+      // `log_truncated` marks a body that was cut to the storage cap (see lib/log-archive.ts);
+      // `log_archived_at` is the retention timestamp: the periodic cleanup clears `log_body` seven
+      // days after archiving and leaves the registration row intact. All three columns are
+      // nullable/defaulted so rows that predate the migration read as "not yet archived".
+      name: 'schema_v11',
+      sql: [
+        `ALTER TABLE ${T.livy_batches} ADD COLUMN log_body TEXT`,
+        `ALTER TABLE ${T.livy_batches} ADD COLUMN log_truncated INTEGER NOT NULL DEFAULT 0`,
+        `ALTER TABLE ${T.livy_batches} ADD COLUMN log_archived_at INTEGER`,
+      ].join(';\n'),
+    },
   ]
 }

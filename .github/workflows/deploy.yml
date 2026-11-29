@@ -50,6 +50,8 @@ jobs:
           KV_NAMESPACE_ID: ${{ secrets.KV_NAMESPACE_ID }}
           ALLOW_APP_DB_AS_TARGET: ${{ vars.ALLOW_APP_DB_AS_TARGET }}
           LIVY_JARS_DIR: ${{ vars.LIVY_JARS_DIR }}
+          CRON_SCHEDULE: ${{ vars.CRON_SCHEDULE }}
+          WAKER_SIGNING_KEY: ${{ secrets.WAKER_SIGNING_KEY }}
         run: node scripts/patch-wrangler.mjs wrangler.toml
 
       - name: Write secrets file
@@ -58,6 +60,7 @@ jobs:
           SETUP_SECRET: ${{ secrets.SETUP_SECRET }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+          WAKER_SIGNING_KEY: ${{ secrets.WAKER_SIGNING_KEY }}
         run: |
           set -euo pipefail
           umask 077
@@ -76,6 +79,12 @@ jobs:
             --arg ENCRYPTION_KEY "${ENCRYPTION_KEY}" \
             '{JWT_SECRET: $JWT_SECRET, SETUP_SECRET: $SETUP_SECRET, CLOUDFLARE_API_TOKEN: $CLOUDFLARE_API_TOKEN, ENCRYPTION_KEY: $ENCRYPTION_KEY}' \
             > "$RUNNER_TEMP/secrets.json"
+          # Optional: include only when configured (tech-scheme §7 red line 6 — empty means off).
+          if [ -n "${WAKER_SIGNING_KEY:-}" ]; then
+            jq --arg WAKER_SIGNING_KEY "${WAKER_SIGNING_KEY}" \
+              '. + {WAKER_SIGNING_KEY: $WAKER_SIGNING_KEY}' "$RUNNER_TEMP/secrets.json" > "$RUNNER_TEMP/secrets.json.tmp"
+            mv "$RUNNER_TEMP/secrets.json.tmp" "$RUNNER_TEMP/secrets.json"
+          fi
           chmod 0600 "$RUNNER_TEMP/secrets.json"
 
       - name: Deploy Worker

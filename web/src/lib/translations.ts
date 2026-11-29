@@ -595,6 +595,7 @@ export const translations: Record<Locale, Record<string, string>> = {
     'livy.no_logs': 'No log output available.',
     'livy.close_logs': 'Close Log',
     'livy.loading': 'Loading…',
+    'livy.log_truncated': 'Log truncated — showing the tail only.',
   },
   zh: {
     // App
@@ -1171,6 +1172,7 @@ export const translations: Record<Locale, Record<string, string>> = {
     'livy.no_logs': '暂无日志输出。',
     'livy.close_logs': '收起日志',
     'livy.loading': '加载中…',
+    'livy.log_truncated': '日志已截断，仅保留尾部。',
   },
 }
 

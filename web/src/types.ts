@@ -70,6 +70,10 @@ export interface LivyBatchLog {
   size: number
   total: number
   log: string[]
+  // True when the body was truncated to the storage cap (only the tail is kept).
+  truncated?: boolean
+  // True when served from Zeta's own archive rather than live Livy.
+  archived?: boolean
 }
 
 // A Cloudflare account D1 database as returned by GET /admin/d1/databases
