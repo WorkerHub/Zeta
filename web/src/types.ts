@@ -52,37 +52,6 @@ export interface AdminDatabase {
   has_livy?: boolean
 }
 
-export type LivySessionKind = 'spark' | 'pyspark' | 'sql'
-
-export interface LivySession {
-  id: number
-  state: string
-  kind: string
-  appId: string | null
-  log?: string[]
-}
-
-export interface LivyStatementOutput {
-  status: string
-  execution_count?: number
-  data?: {
-    'text/plain'?: string
-    'application/json'?: unknown
-    [key: string]: unknown
-  }
-  ename?: string
-  evalue?: string
-  traceback?: string[]
-}
-
-export interface LivyStatement {
-  id: number
-  code: string
-  state: string
-  output: LivyStatementOutput | null
-  progress: number
-}
-
 export interface LivyBatch {
   id: string | number
   batch_id?: number
