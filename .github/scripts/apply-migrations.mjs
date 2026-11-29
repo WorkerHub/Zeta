@@ -1,4 +1,4 @@
-// Deploy auto-upgrade step (§9.4 of the WorkerHub tech-scheme): after `wrangler deploy`, this
+// Deploy auto-upgrade step (WorkerHub tech-scheme §9 item 4): after `wrangler deploy`, this
 // script applies the D1 schema migrations by calling the Worker's own POST /api/setup endpoint over
 // its *.workers.dev URL, and fails the Deploy run (fail closed) unless every migration the deployed
 // source defines is reported back as applied or skipped. It is idempotent: an up-to-date database
@@ -65,7 +65,7 @@ async function cfFetch(path, init = {}) {
 }
 
 async function main() {
-  // §9.4 (1)(2): resolve the account's workers.dev subdomain, then make sure the Worker is
+  // §9 item 4 (1)(2): resolve the account's workers.dev subdomain, then make sure the Worker is
   // published on it. Both are required for the setup call to reach the just-deployed Worker.
   const subdomainBody = await cfFetch(`/accounts/${accountId}/workers/subdomain`).catch((err) =>
     fail(`could not resolve the account workers.dev subdomain: ${err.message}`)
@@ -81,7 +81,7 @@ async function main() {
   const setupUrl = `https://${workerName}.${subdomain}.workers.dev/api/setup`
   console.log(`Applying D1 migrations via ${setupUrl}`)
 
-  // §9.4 (3)(4): POST the setup endpoint with the secret in the header only. Network errors, 429
+  // §9 item 4 (3)(4): POST the setup endpoint with the secret in the header only. Network errors, 429
   // and 5xx retry with backoff (5 attempts, well under a minute); 403 fails immediately.
   let lastStatus = null
   let lastBody = null
@@ -107,7 +107,7 @@ async function main() {
       fail('POST /api/setup returned 403 (SETUP_SECRET rejected or misconfigured); not retrying.')
     }
     if (res.status === 200) {
-      // §9.4 (5): every migration the deployed source defines must be present, applied or skipped.
+      // §9 item 4 (5): every migration the deployed source defines must be present, applied or skipped.
       const migrations = Array.isArray(lastBody?.migrations) ? lastBody.migrations : []
       const present = new Set(migrations.map((m) => m?.name))
       const missing = expectedMigrations.filter((name) => !present.has(name))

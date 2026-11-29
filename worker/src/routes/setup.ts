@@ -66,7 +66,7 @@ setup.post('/', async (c) => {
     return c.json({ error: 'SETUP_SECRET is not configured on this Worker.' }, 500)
   }
 
-  // The deploy auto-upgrade step (§9.4) is the standard caller and passes the secret in the
+  // The deploy auto-upgrade step (tech-scheme §9 item 4) is the standard caller and passes the secret in the
   // X-Setup-Secret header, so it never lands in a URL, a body log or a Referer. The JSON body form
   // is kept only for the browser /setup page, which predates the header contract.
   const headerSecret = c.req.header('X-Setup-Secret')

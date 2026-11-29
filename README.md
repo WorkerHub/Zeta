@@ -147,15 +147,16 @@ Watch progress under the **Actions** tab in your repository.
 
 ---
 
-### Step 5 — Initialise the database
+### Step 5 — Database setup (manual fallback)
 
-After the first successful deployment, send this request **once** (the secret travels in the request body, so it never ends up in browser history, access logs or `Referer` headers):
+Deploy applies the schema automatically after every deploy (Step 4, item 5), so you normally do not need to run anything by hand. The request below is a fallback — for example when the automatic step was skipped or failed, or when you want to confirm the schema by hand. It is idempotent and safe to re-run:
 
 ```bash
 curl -X POST https://<your-domain>/api/setup \
-  -H 'Content-Type: application/json' \
-  -d '{"secret":"<SETUP_SECRET>"}'
+  -H 'X-Setup-Secret: <SETUP_SECRET>'
 ```
+
+The secret travels only in the `X-Setup-Secret` header — never in the URL, browser history, access logs or `Referer` headers.
 
 Expected response:
 
@@ -165,11 +166,11 @@ Expected response:
 
 > There is also a setup page at `/setup` that most users will find easier than a terminal: it submits the same `POST /api/setup` request with the secret, so it is guarded by the same rate limit. An admin can hide the page in **Admin → Settings** (`setup_page_enabled`, on by default) — the switch only hides the page; `POST /api/setup` keeps working with the secret, as the recovery channel. `POST /api/setup` is rate-limited to **3 attempts per 10 minutes per IP** (beyond that it answers `429` with a `Retry-After` header); the attempt is counted before the secret is checked.
 
-> The endpoint is idempotent — safe to call multiple times. It applies the versioned schema migrations of `worker/src/lib/migrations.ts` and records each one in a ledger table, `_<prefix>_schema_migrations` (see [Schema migrations](#schema-migrations)). Re-running it applies only what the ledger does not already record and reports every migration as `applied` or `skipped` under `migrations`; it is still the call to make after deploying a version that adds one.
+> The endpoint is idempotent — safe to call multiple times. It applies the versioned schema migrations of `worker/src/lib/migrations.ts` and records each one in a ledger table, `_<prefix>_schema_migrations` (see [Schema migrations](#schema-migrations)). Re-running it applies only what the ledger does not already record and reports every migration as `applied` or `skipped` under `migrations`.
 >
 > Earlier versions used `GET /api/setup/<SETUP_SECRET>`. That form is gone: it now returns `405` and does nothing. If you ever opened the old URL, consider rotating `SETUP_SECRET`.
 
-> Once the database is initialised, a signed-in admin can run the same check-and-upgrade from **Admin → Settings** (the **Check & upgrade database** button) without the secret — the admin session is the credential. First-time initialisation still needs the `/setup` page or the `curl` command above.
+> Once the database is initialised, a signed-in admin can run the same check-and-upgrade from **Admin → Settings** (the **Check & upgrade database** button) without the secret — the admin session is the credential. On a new install, the first account still registers at `/register` — that first user becomes the admin.
 
 ---
 

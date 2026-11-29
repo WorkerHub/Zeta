@@ -148,15 +148,16 @@ git push origin main
 
 ---
 
-### 第五步 — 初始化数据库
+### 第五步 — 数据库初始化（手动兜底）
 
-首次部署成功后，**发送一次**以下请求来创建所有数据表并写入默认配置（secret 放在请求体中，不会出现在浏览器历史、访问日志或 `Referer` 请求头里）：
+部署现在会在每次部署后自动应用 Schema（第四步第 5 条），正常情况下无需手动操作。下面的请求只是兜底——例如自动步骤被跳过或失败、或你想手动确认 Schema 时使用。它幂等且可重复执行：
 
 ```bash
 curl -X POST https://<你的域名>/api/setup \
-  -H 'Content-Type: application/json' \
-  -d '{"secret":"<SETUP_SECRET>"}'
+  -H 'X-Setup-Secret: <SETUP_SECRET>'
 ```
+
+密钥只放在 `X-Setup-Secret` 请求头里，绝不进 URL、浏览器历史、访问日志或 `Referer` 请求头。
 
 成功后返回：
 
@@ -166,11 +167,11 @@ curl -X POST https://<你的域名>/api/setup \
 
 > 现在也有一个 `/setup` 页面入口，对大多数用户而言比在终端里敲命令更方便：它提交的是同一个 `POST /api/setup` 请求（带上密钥），因此受到相同的限流保护。管理员可以在**管理后台 → 设置**里隐藏该页面（`setup_page_enabled`，默认开启）——这个开关**只影响页面**；`POST /api/setup` 仍可用密钥调用，作为升级 / 救急通道。`POST /api/setup` 按来源 IP 限流：**每 10 分钟 3 次**（超限返回 `429` 并带 `Retry-After` 头），计数发生在密钥校验之前。
 
-> 该接口是幂等的，重复调用不会造成任何破坏，可安全地多次调用。它执行 `worker/src/lib/migrations.ts` 里版本化的 Schema 迁移，并把每条已执行的迁移记录在账本表 `_<前缀>_schema_migrations` 中（见[Schema 迁移](#schema-迁移)）。重复调用只会执行账本里尚未记录的迁移，并在响应的 `migrations` 字段里逐条给出 `applied` / `skipped`；部署带新迁移的版本后仍应调用一次。
+> 该接口是幂等的，重复调用不会造成任何破坏，可安全地多次调用。它执行 `worker/src/lib/migrations.ts` 里版本化的 Schema 迁移，并把每条已执行的迁移记录在账本表 `_<前缀>_schema_migrations` 中（见[Schema 迁移](#schema-迁移)）。重复调用只会执行账本里尚未记录的迁移，并在响应的 `migrations` 字段里逐条给出 `applied` / `skipped`。
 >
 > 旧版本使用的 `GET /api/setup/<SETUP_SECRET>` 已废弃：现在会返回 `405` 且不执行任何操作。如果曾经访问过旧 URL，建议轮换 `SETUP_SECRET`。
 
-> 数据库初始化后，已登录的管理员也可以在**管理后台 → 设置**里直接点「检查并升级数据库」按钮执行同样的检查与升级，无需密钥——管理员会话本身就是凭据。首次初始化仍需通过 `/setup` 页面或上面的 `curl` 命令。
+> 数据库初始化后，已登录的管理员也可以在**管理后台 → 设置**里直接点「检查并升级数据库」按钮执行同样的检查与升级，无需密钥——管理员会话本身就是凭据。全新安装时，第一个账号仍在 `/register` 注册（第一个用户自动成为管理员）。
 
 ---
 
