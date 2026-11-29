@@ -41,6 +41,7 @@ describe('patchWrangler', () => {
     expect(values('ZETA_APP_DB_ID')).toEqual([base.D1_DATABASE_ID])
     // Optional placeholder falls back to its fail-closed default when unset
     expect(values('ALLOW_APP_DB_AS_TARGET')).toEqual(['false'])
+    expect(values('LIVY_JARS_DIR')).toEqual(['/data/jars'])
   })
 
   it('keeps hostile values inside their TOML strings', () => {
@@ -111,5 +112,33 @@ describe('ALLOW_APP_DB_AS_TARGET injection', () => {
   it('still fails when a required variable is missing', () => {
     const { D1_DATABASE_ID: _omitted, ...withoutDbId } = base
     expect(() => patchWrangler(template, withoutDbId)).toThrow(/D1_DATABASE_ID/)
+  })
+})
+
+// LIVY_JARS_DIR is optional like ALLOW_APP_DB_AS_TARGET, but its default is a team-level path
+// rather than an off switch: an unset/blank Variable injects "/data/jars", and any set value is
+// injected verbatim for the runtime (src/routes/livy.ts) to use.
+describe('LIVY_JARS_DIR injection', () => {
+  const injected = (value) => {
+    const { toml } = patchWrangler(template, { ...base, LIVY_JARS_DIR: value })
+    return lines(toml).values('LIVY_JARS_DIR')
+  }
+
+  it('injects "/data/jars" when the variable is unset', () => {
+    expect(injected(undefined)).toEqual(['/data/jars'])
+  })
+
+  it('injects "/data/jars" when the variable is blank', () => {
+    expect(injected('')).toEqual(['/data/jars'])
+    expect(injected('   ')).toEqual(['/data/jars'])
+  })
+
+  it('injects a configured directory verbatim', () => {
+    expect(injected('/team/jars')).toEqual(['/team/jars'])
+    expect(injected('/team/jars/')).toEqual(['/team/jars/'])
+  })
+
+  it('still fills every other placeholder when only LIVY_JARS_DIR is set', () => {
+    expect(patchWrangler(template, { ...base, LIVY_JARS_DIR: '/team/jars' }).toml).not.toContain('PLACEHOLDER')
   })
 })

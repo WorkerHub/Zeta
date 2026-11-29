@@ -18,6 +18,11 @@ export interface Env {
   // into wrangler.toml's [vars] at deploy time by scripts/patch-wrangler.mjs (missing →
   // "false", i.e. off). Parsed only by appDbTargetAllowed().
   ALLOW_APP_DB_AS_TARGET?: string
+  // Optional: the whitelist directory under which a bare `file` (a filename with no `://`
+  // scheme and no leading `/`) submitted to Spark Livy is resolved before being forwarded.
+  // Managed as a GitHub repo Variable and injected into wrangler.toml's [vars] at deploy time by
+  // scripts/patch-wrangler.mjs (missing → "/data/jars"). Read only by livy.ts.
+  LIVY_JARS_DIR?: string
   // Cloudflare D1 HTTP API — query targets are reached over the REST API instead of bindings
   CF_ACCOUNT_ID: string // Cloudflare account ID (32-char hex) used to build the D1 API URL
   CLOUDFLARE_API_TOKEN: string // API token with "D1 → Edit" permission, used to list + query target D1s

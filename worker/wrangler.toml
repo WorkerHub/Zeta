@@ -9,6 +9,7 @@ keep_vars = true
 CF_ACCOUNT_ID = "CF_ACCOUNT_ID_PLACEHOLDER"
 ZETA_APP_DB_ID = "ZETA_APP_DB_ID_PLACEHOLDER"
 ALLOW_APP_DB_AS_TARGET = "ALLOW_APP_DB_AS_TARGET_PLACEHOLDER"
+LIVY_JARS_DIR = "LIVY_JARS_DIR_PLACEHOLDER"
 
 [assets]
 directory = "../web/dist"
@@ -30,3 +31,7 @@ id = "KV_NAMESPACE_ID_PLACEHOLDER"
 #   ENCRYPTION_KEY    – 64-char hex (32 bytes) for AES-GCM TOTP encryption
 #   SETUP_SECRET      – random string used to protect POST /api/setup
 #   CLOUDFLARE_API_TOKEN   – API token with "D1 → Edit" permission (lists + queries target D1s)
+#
+# Vars – injected into [vars] above at deploy time by scripts/patch-wrangler.mjs from GitHub
+# repo Variables. LIVY_JARS_DIR is optional: when the Variable is missing or blank, the deploy
+# injects "/data/jars". It is not a secret, so it must not go into .dev.vars or the secrets file.
