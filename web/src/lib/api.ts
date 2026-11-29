@@ -581,4 +581,10 @@ export const livyApi = {
       `/databases/${encodeURIComponent(databaseId)}/livy/batches/${encodeURIComponent(String(batchId))}/log${queryStr}`
     )
   },
+
+  terminateBatch: (databaseId: string, batchId: number | string) =>
+    apiFetch<{ status: string }>(
+      `/databases/${encodeURIComponent(databaseId)}/livy/batches/${encodeURIComponent(String(batchId))}`,
+      { method: 'DELETE' }
+    ),
 }
