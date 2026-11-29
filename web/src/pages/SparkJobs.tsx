@@ -1,6 +1,6 @@
-import { AlertCircle, ArrowLeft, CircleSlash, ExternalLink, FileText, Loader2, Play, RefreshCw, X } from 'lucide-react'
+import { AlertCircle, CircleSlash, ExternalLink, FileText, Loader2, RefreshCw, X } from 'lucide-react'
 import { Fragment, useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
 import { useLivyBatches } from '../hooks/useLivyBatches'
 import { useLocale } from '../hooks/useLocale'
 import { databasesApi, livyApi, sparkHistoryApi } from '../lib/api'
@@ -10,7 +10,6 @@ const TERMINAL_STATES = new Set(['success', 'dead', 'killed', 'error', 'unknown'
 
 export default function SparkJobsPage() {
   const { id } = useParams<{ id: string }>()
-  const navigate = useNavigate()
   const { t } = useLocale()
   const { batches, loading, error, reload } = useLivyBatches(id, { autoRefresh: true })
 
@@ -102,20 +101,6 @@ export default function SparkJobsPage() {
 
   return (
     <div className="min-h-screen bg-ink-50">
-      <header className="px-6 py-3 border-b border-ink-200 flex items-center gap-2.5 bg-ink-0">
-        <button type="button" onClick={() => navigate(-1)} className="btn-ghost btn-sm gap-1.5">
-          <ArrowLeft size={14} /> {t('livy.back')}
-        </button>
-        <div className="flex-1" />
-        <button
-          type="button"
-          onClick={() => navigate(`/datasources/${id}/spark-jobs/new`)}
-          className="btn-primary btn-sm gap-1.5"
-        >
-          <Play size={13} /> {t('livy.batch_submit')}
-        </button>
-      </header>
-
       <div className="max-w-4xl mx-auto px-6 py-8">
         <div className="flex items-center justify-between pb-4">
           <h1 className="text-heading text-ink-950">{t('livy.batch_list_title')}</h1>
