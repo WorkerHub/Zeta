@@ -20,6 +20,10 @@ interface Props {
   livyUrl?: string
   /** Spark only: optional Livy platform token. */
   livyPlatformToken?: string
+  /** Spark only: optional History Server publish address. */
+  historyUrl?: string
+  /** Spark only: optional History Server platform token. */
+  historyPlatformToken?: string
   testState: ConnectionTestState
   /** Error text of a failed test, shown verbatim unless it carries a translatable code. */
   testError: string
@@ -32,6 +36,8 @@ interface Props {
   onUiPlatformTokenChange?: (token: string) => void
   onLivyUrlChange?: (url: string) => void
   onLivyPlatformTokenChange?: (token: string) => void
+  onHistoryUrlChange?: (url: string) => void
+  onHistoryPlatformTokenChange?: (token: string) => void
   onTest: () => void
   /**
    * Editing a saved registration: the stored values never come back, so every field starts empty
@@ -40,7 +46,16 @@ interface Props {
   editing?: boolean
 }
 
-type Field = 'url' | 'platform' | 'app' | 'uiUrl' | 'uiPlatform' | 'livyUrl' | 'livyPlatform'
+type Field =
+  | 'url'
+  | 'platform'
+  | 'app'
+  | 'uiUrl'
+  | 'uiPlatform'
+  | 'livyUrl'
+  | 'livyPlatform'
+  | 'historyUrl'
+  | 'historyPlatform'
 
 function RevealToggle({ revealed, label, onToggle }: { revealed: boolean; label: string; onToggle: () => void }) {
   return (
@@ -71,6 +86,8 @@ export default function ConnectionStringFields({
   uiPlatformToken = '',
   livyUrl = '',
   livyPlatformToken = '',
+  historyUrl = '',
+  historyPlatformToken = '',
   testState,
   testError,
   testInfo,
@@ -81,6 +98,8 @@ export default function ConnectionStringFields({
   onUiPlatformTokenChange,
   onLivyUrlChange,
   onLivyPlatformTokenChange,
+  onHistoryUrlChange,
+  onHistoryPlatformTokenChange,
   onTest,
   editing = false,
 }: Props) {
@@ -93,6 +112,8 @@ export default function ConnectionStringFields({
     uiPlatform: false,
     livyUrl: false,
     livyPlatform: false,
+    historyUrl: false,
+    historyPlatform: false,
   })
   const toggle = (field: Field) => setRevealed((current) => ({ ...current, [field]: !current[field] }))
   const testing = testState === 'testing'
@@ -117,6 +138,13 @@ export default function ConnectionStringFields({
     spark &&
     ((livyUrlTrimmed !== '' && livyPlatformTokenTrimmed === '') ||
       (livyUrlTrimmed === '' && livyPlatformTokenTrimmed !== ''))
+
+  const historyUrlTrimmed = historyUrl.trim()
+  const historyPlatformTokenTrimmed = historyPlatformToken.trim()
+  const historyPairIncomplete =
+    spark &&
+    ((historyUrlTrimmed !== '' && historyPlatformTokenTrimmed === '') ||
+      (historyUrlTrimmed === '' && historyPlatformTokenTrimmed !== ''))
 
   const urlCopy = spark
     ? { label: 'admin_db.spark_url', placeholder: 'admin_db.spark_url_placeholder', hint: 'admin_db.spark_url_hint' }
@@ -311,6 +339,60 @@ export default function ConnectionStringFields({
           {livyPairIncomplete && (
             <p role="alert" className="text-caption text-danger-600">
               {t('admin_db.livy_pair_hint')}
+            </p>
+          )}
+
+          <div className="space-y-2 pt-1">
+            <label htmlFor="db-history-url" className="label">
+              {t('admin_db.history_url')}
+            </label>
+            <div className="relative">
+              <input
+                id="db-history-url"
+                type={!editing || revealed.historyUrl ? 'text' : 'password'}
+                className="input pr-11 font-mono text-caption"
+                value={historyUrl}
+                onChange={(e) => onHistoryUrlChange?.(e.target.value)}
+                placeholder={t(editing ? 'admin_db.connection_unchanged' : 'admin_db.history_url_placeholder')}
+                autoComplete="off"
+                spellCheck={false}
+              />
+              {editing && (
+                <RevealToggle
+                  revealed={revealed.historyUrl}
+                  label={revealed.historyUrl ? t('admin_db.hide_connection_url') : t('admin_db.show_connection_url')}
+                  onToggle={() => toggle('historyUrl')}
+                />
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-1">
+            <label htmlFor="db-history-platform-token" className="label">
+              {t('admin_db.history_platform_token')}
+            </label>
+            <div className="relative">
+              <input
+                id="db-history-platform-token"
+                type={revealed.historyPlatform ? 'text' : 'password'}
+                className="input pr-11 font-mono text-caption"
+                value={historyPlatformToken}
+                onChange={(e) => onHistoryPlatformTokenChange?.(e.target.value)}
+                placeholder={editing ? t('admin_db.connection_unchanged') : undefined}
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <RevealToggle
+                revealed={revealed.historyPlatform}
+                label={revealed.historyPlatform ? t('admin_db.hide_secret') : t('admin_db.show_secret')}
+                onToggle={() => toggle('historyPlatform')}
+              />
+            </div>
+          </div>
+
+          {historyPairIncomplete && (
+            <p role="alert" className="text-caption text-danger-600">
+              {t('admin_db.history_pair_hint')}
             </p>
           )}
         </>

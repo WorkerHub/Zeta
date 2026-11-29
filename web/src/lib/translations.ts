@@ -333,6 +333,10 @@ export const translations: Record<Locale, Record<string, string>> = {
     'admin_db.livy_url_placeholder': 'https://your-livy.example.com',
     'admin_db.livy_platform_token': 'Livy platform token',
     'admin_db.livy_pair_hint': 'Livy publish address and platform token must both be provided.',
+    'admin_db.history_url': 'History Server publish address',
+    'admin_db.history_url_placeholder': 'https://your-history-server.example.com',
+    'admin_db.history_platform_token': 'History Server platform token',
+    'admin_db.history_pair_hint': 'History Server publish address and platform token must both be provided.',
     'admin_db.register_title_spark': 'Register a SparkSQL data source',
     'admin_db.register_desc_spark':
       'The whole SparkSQL service is one data source. Paste its publish address and the two tokens; it is tested live before it is stored, and a failed test saves nothing.',
@@ -911,6 +915,10 @@ export const translations: Record<Locale, Record<string, string>> = {
     'admin_db.livy_url_placeholder': 'https://你的-livy-服务地址',
     'admin_db.livy_platform_token': 'Livy 平台令牌',
     'admin_db.livy_pair_hint': 'Livy 发布地址与平台令牌需同时填写。',
+    'admin_db.history_url': 'History Server 发布地址',
+    'admin_db.history_url_placeholder': 'https://你的-history-server-服务地址',
+    'admin_db.history_platform_token': 'History Server 平台令牌',
+    'admin_db.history_pair_hint': 'History Server 发布地址与平台令牌需同时填写。',
     'admin_db.register_title_spark': '登记 SparkSQL 数据源',
     'admin_db.register_desc_spark':
       '整个 SparkSQL 服务就是一个数据源。粘贴发布地址与两枚令牌，保存前会实连测试一次，测试不通过不会落库。',

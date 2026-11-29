@@ -5,9 +5,10 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SparkJobSubmitPage from '../../pages/SparkJobSubmit'
 import SparkJobsPage from '../../pages/SparkJobs'
-import { livyApi } from '../api'
+import { databasesApi, livyApi, sparkHistoryApi } from '../api'
 
 const mockNavigate = vi.fn()
+let openSpy: ReturnType<typeof vi.spyOn>
 vi.mock('react-router-dom', async () => {
   const actual = await vi.importActual('react-router-dom')
   return {
@@ -17,11 +18,17 @@ vi.mock('react-router-dom', async () => {
 })
 
 vi.mock('../api', () => ({
+  databasesApi: {
+    list: vi.fn(),
+  },
   livyApi: {
     listBatches: vi.fn(),
     submitBatch: vi.fn(),
     getBatchLog: vi.fn(),
     terminateBatch: vi.fn(),
+  },
+  sparkHistoryApi: {
+    createSession: vi.fn(),
   },
 }))
 
@@ -46,10 +53,14 @@ const renderSubmit = () =>
 beforeEach(() => {
   vi.clearAllMocks()
   mockNavigate.mockReset()
+  openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
+  vi.mocked(databasesApi.list).mockResolvedValue([])
+  vi.mocked(sparkHistoryApi.createSession).mockResolvedValue(undefined)
 })
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
 })
 
 describe('SparkJobsPage', () => {
@@ -125,6 +136,79 @@ describe('SparkJobsPage', () => {
       expect(livyApi.terminateBatch).toHaveBeenCalledWith('db-1', 1)
       expect(livyApi.listBatches).toHaveBeenCalledTimes(2)
     })
+  })
+
+  it('shows the Spark UI row action only when History Server is configured and the batch has an appId', async () => {
+    vi.mocked(databasesApi.list).mockResolvedValue([
+      { id: 'db-1', name: 'Spark', description: null, kind: 'spark', permission: 'read', has_history_server: true },
+    ])
+    vi.mocked(livyApi.listBatches).mockResolvedValue({
+      results: [
+        {
+          id: '1',
+          batch_id: 1,
+          file: 'a.jar',
+          class_name: null,
+          created_at: 1700000000,
+          state: 'success',
+          appId: 'app-123',
+        },
+        {
+          id: '2',
+          batch_id: 2,
+          file: 'b.jar',
+          class_name: null,
+          created_at: 1700000001,
+          state: 'success',
+          appId: null,
+        },
+      ],
+    })
+
+    renderJobs()
+
+    await waitFor(() => {
+      expect(screen.getByText('a.jar')).toBeDefined()
+    })
+
+    const sparkUiButtons = screen.getAllByRole('button', { name: /Spark UI/i })
+    expect(sparkUiButtons).toHaveLength(1)
+
+    fireEvent.click(sparkUiButtons[0]!)
+
+    await waitFor(() => {
+      expect(sparkHistoryApi.createSession).toHaveBeenCalledWith('db-1')
+    })
+    await waitFor(() => {
+      expect(openSpy).toHaveBeenCalledWith('/spark-history/history/app-123/', '_blank', 'noopener,noreferrer')
+    })
+  })
+
+  it('hides the Spark UI row action when the datasource has no History Server configured', async () => {
+    vi.mocked(databasesApi.list).mockResolvedValue([
+      { id: 'db-1', name: 'Spark', description: null, kind: 'spark', permission: 'read', has_history_server: false },
+    ])
+    vi.mocked(livyApi.listBatches).mockResolvedValue({
+      results: [
+        {
+          id: '1',
+          batch_id: 1,
+          file: 'a.jar',
+          class_name: null,
+          created_at: 1700000000,
+          state: 'success',
+          appId: 'app-123',
+        },
+      ],
+    })
+
+    renderJobs()
+
+    await waitFor(() => {
+      expect(screen.getByText('a.jar')).toBeDefined()
+    })
+
+    expect(screen.queryByRole('button', { name: /Spark UI/i })).toBeNull()
   })
 })
 

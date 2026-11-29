@@ -27,6 +27,10 @@ export interface ConnectionValues {
   livyUrl?: string
   /** Spark only: optional Livy platform token. */
   livyPlatformToken?: string
+  /** Spark only: optional History Server publish address. */
+  historyUrl?: string
+  /** Spark only: optional History Server platform token. */
+  historyPlatformToken?: string
 }
 
 /**
@@ -54,6 +58,11 @@ export function sparkLivyTouched(values: ConnectionValues): boolean {
   return [values.livyUrl, values.livyPlatformToken].some((v) => (v?.trim() ?? '') !== '')
 }
 
+/** Whether the admin typed any History Server field. */
+export function sparkHistoryTouched(values: ConnectionValues): boolean {
+  return [values.historyUrl, values.historyPlatformToken].some((v) => (v?.trim() ?? '') !== '')
+}
+
 /**
  * Spark UI publish address and platform token travel as a pair: both filled, or both left blank.
  * Filling only one is an incomplete pair that the server refuses with 400.
@@ -74,6 +83,16 @@ export function sparkLivyPairValid(livyUrl?: string, livyPlatformToken?: string)
   return (u === '' && p === '') || (u !== '' && p !== '')
 }
 
+/**
+ * History Server publish address and platform token travel as a pair: both filled, or both left
+ * blank. Filling only one is an incomplete pair that the server refuses with 400.
+ */
+export function sparkHistoryPairValid(historyUrl?: string, historyPlatformToken?: string): boolean {
+  const u = historyUrl?.trim() ?? ''
+  const p = historyPlatformToken?.trim() ?? ''
+  return (u === '' && p === '') || (u !== '' && p !== '')
+}
+
 /** Whether the form may save, for the engine it currently holds. */
 export function canSaveForm(args: {
   mode: FormMode
@@ -91,6 +110,9 @@ export function canSaveForm(args: {
     return false
   }
   if (kind === 'spark' && !sparkLivyPairValid(values.livyUrl, values.livyPlatformToken)) {
+    return false
+  }
+  if (kind === 'spark' && !sparkHistoryPairValid(values.historyUrl, values.historyPlatformToken)) {
     return false
   }
 
@@ -117,6 +139,8 @@ export interface ConnectionPatch {
   ui_platform_token?: string
   livy_url?: string
   livy_platform_token?: string
+  history_url?: string
+  history_platform_token?: string
 }
 
 /**
@@ -129,11 +153,13 @@ export function connectionPatch(kind: ConnectionKind, values: ConnectionValues):
   const touched = connectionTouched(values)
   const uiTouched = kind === 'spark' && sparkUiTouched(values)
   const livyTouched = kind === 'spark' && sparkLivyTouched(values)
+  const historyTouched = kind === 'spark' && sparkHistoryTouched(values)
 
-  if (!touched && !uiTouched && !livyTouched) return null
+  if (!touched && !uiTouched && !livyTouched && !historyTouched) return null
   if (touched && connectionSignature({ kind, ...values }) === null) return null
   if (uiTouched && !sparkUiPairValid(values.uiUrl, values.uiPlatformToken)) return null
   if (livyTouched && !sparkLivyPairValid(values.livyUrl, values.livyPlatformToken)) return null
+  if (historyTouched && !sparkHistoryPairValid(values.historyUrl, values.historyPlatformToken)) return null
 
   const result: ConnectionPatch = {}
 
@@ -153,6 +179,11 @@ export function connectionPatch(kind: ConnectionKind, values: ConnectionValues):
   if (livyTouched && values.livyUrl && values.livyPlatformToken) {
     result.livy_url = values.livyUrl.trim()
     result.livy_platform_token = values.livyPlatformToken.trim()
+  }
+
+  if (historyTouched && values.historyUrl && values.historyPlatformToken) {
+    result.history_url = values.historyUrl.trim()
+    result.history_platform_token = values.historyPlatformToken.trim()
   }
 
   return result

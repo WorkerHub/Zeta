@@ -4,6 +4,8 @@ import {
   connectionPatch,
   connectionTouched,
   providerPrefill,
+  sparkHistoryPairValid,
+  sparkHistoryTouched,
   sparkLivyPairValid,
   sparkLivyTouched,
   sparkUiPairValid,
@@ -49,6 +51,18 @@ describe('sparkLivyTouched', () => {
   })
 })
 
+describe('sparkHistoryTouched', () => {
+  it('is false when neither History Server field is filled', () => {
+    expect(sparkHistoryTouched(untouched)).toBe(false)
+    expect(sparkHistoryTouched({ ...untouched, historyUrl: '   ', historyPlatformToken: '' })).toBe(false)
+  })
+
+  it('is true when either History Server field has text', () => {
+    expect(sparkHistoryTouched({ ...untouched, historyUrl: 'https://history.example.com' })).toBe(true)
+    expect(sparkHistoryTouched({ ...untouched, historyPlatformToken: 'token' })).toBe(true)
+  })
+})
+
 describe('sparkUiPairValid', () => {
   it('is true when both are empty or undefined', () => {
     expect(sparkUiPairValid()).toBe(true)
@@ -82,6 +96,24 @@ describe('sparkLivyPairValid', () => {
     expect(sparkLivyPairValid('https://livy.example.com', '')).toBe(false)
     expect(sparkLivyPairValid('', 'livy-token')).toBe(false)
     expect(sparkLivyPairValid('https://livy.example.com', '   ')).toBe(false)
+  })
+})
+
+describe('sparkHistoryPairValid', () => {
+  it('is true when both are empty or undefined', () => {
+    expect(sparkHistoryPairValid()).toBe(true)
+    expect(sparkHistoryPairValid('', '')).toBe(true)
+    expect(sparkHistoryPairValid('   ', '  ')).toBe(true)
+  })
+
+  it('is true when both are provided', () => {
+    expect(sparkHistoryPairValid('https://history.example.com', 'history-token')).toBe(true)
+  })
+
+  it('is false when only one is provided', () => {
+    expect(sparkHistoryPairValid('https://history.example.com', '')).toBe(false)
+    expect(sparkHistoryPairValid('', 'history-token')).toBe(false)
+    expect(sparkHistoryPairValid('https://history.example.com', '   ')).toBe(false)
   })
 })
 
@@ -244,6 +276,60 @@ describe('canSaveForm', () => {
     // Refuses if Livy fields are partly filled in edit mode
     expect(canSaveForm({ ...args, values: { ...untouched, livyUrl: 'https://livy.example.com' } })).toBe(false)
   })
+
+  it('enforces that Spark History Server fields must travel as a pair', () => {
+    const sparkValues = {
+      url: 'https://spark.example.com',
+      platformToken: 'p',
+      appToken: 'a',
+    }
+    const base = {
+      mode: 'add' as const,
+      kind: 'spark' as const,
+      name: 'Spark',
+      cfDatabaseId: '',
+      testedSignature: tested(sparkValues, 'spark'),
+    }
+
+    // Both empty: fine
+    expect(canSaveForm({ ...base, values: sparkValues })).toBe(true)
+    // Both filled: fine
+    expect(
+      canSaveForm({
+        ...base,
+        values: { ...sparkValues, historyUrl: 'https://history.example.com', historyPlatformToken: 'history-token' },
+      })
+    ).toBe(true)
+    // Only historyUrl: refused
+    expect(
+      canSaveForm({
+        ...base,
+        values: { ...sparkValues, historyUrl: 'https://history.example.com', historyPlatformToken: '' },
+      })
+    ).toBe(false)
+    // Only historyPlatformToken: refused
+    expect(
+      canSaveForm({
+        ...base,
+        values: { ...sparkValues, historyUrl: '', historyPlatformToken: 'history-token' },
+      })
+    ).toBe(false)
+  })
+
+  it('allows saving updated Spark History Server fields in edit mode without re-testing unchanged connection', () => {
+    const args = {
+      mode: 'edit' as const,
+      kind: 'spark' as const,
+      name: 'Spark',
+      cfDatabaseId: '',
+      values: { ...untouched, historyUrl: 'https://history.example.com', historyPlatformToken: 'history-token' },
+      testedSignature: null,
+    }
+    expect(canSaveForm(args)).toBe(true)
+
+    // Refuses if History Server fields are partly filled in edit mode
+    expect(canSaveForm({ ...args, values: { ...untouched, historyUrl: 'https://history.example.com' } })).toBe(false)
+  })
 })
 
 describe('connectionPatch', () => {
@@ -350,6 +436,51 @@ describe('connectionPatch', () => {
         appToken: 'a',
         livyUrl: 'https://livy.example.com',
         livyPlatformToken: '',
+      })
+    ).toBe(null)
+  })
+
+  it('includes trimmed history_url and history_platform_token when both are present', () => {
+    expect(
+      connectionPatch('spark', {
+        url: 'https://spark.example.com',
+        platformToken: 'p',
+        appToken: 'a',
+        historyUrl: ' https://history.example.com ',
+        historyPlatformToken: ' history-token ',
+      })
+    ).toEqual({
+      connection_url: 'https://spark.example.com',
+      platform_token: 'p',
+      app_token: 'a',
+      history_url: 'https://history.example.com',
+      history_platform_token: 'history-token',
+    })
+  })
+
+  it('sends only History Server fields in edit mode when SQL connection is untouched', () => {
+    expect(
+      connectionPatch('spark', {
+        url: '',
+        platformToken: '',
+        appToken: '',
+        historyUrl: 'https://history.example.com',
+        historyPlatformToken: 'history-token',
+      })
+    ).toEqual({
+      history_url: 'https://history.example.com',
+      history_platform_token: 'history-token',
+    })
+  })
+
+  it('returns null when History Server fields are partly filled', () => {
+    expect(
+      connectionPatch('spark', {
+        url: 'https://spark.example.com',
+        platformToken: 'p',
+        appToken: 'a',
+        historyUrl: 'https://history.example.com',
+        historyPlatformToken: '',
       })
     ).toBe(null)
   })

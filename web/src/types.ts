@@ -32,6 +32,7 @@ export interface Database {
   is_app_db?: boolean
   has_spark_ui?: boolean
   has_livy?: boolean
+  has_history_server?: boolean
 }
 
 // A registered database as the admin API returns it
@@ -50,6 +51,7 @@ export interface AdminDatabase {
   is_app_db?: boolean
   has_spark_ui?: boolean
   has_livy?: boolean
+  has_history_server?: boolean
 }
 
 export interface LivyBatch {

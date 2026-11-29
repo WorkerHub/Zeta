@@ -320,6 +320,18 @@ export const sparkUiApi = {
     }),
 }
 
+// ── Spark History Server session bootstrap endpoint ──────────────────────────
+
+// Mirrors the Spark UI entry: it establishes the signed, HttpOnly session cookie scoped to
+// /spark-history before the browser opens the application page behind the reverse proxy.
+export const sparkHistoryApi = {
+  createSession: (db: string) =>
+    apiFetch<void>('/spark-history/session', {
+      method: 'POST',
+      body: JSON.stringify({ db }),
+    }),
+}
+
 // ── Query endpoints ───────────────────────────────────────────────────────────
 
 // Passing notebookId saves the run under that notebook; the response then names it
@@ -497,6 +509,8 @@ export const adminApi = {
     ui_platform_token?: string
     livy_url?: string
     livy_platform_token?: string
+    history_url?: string
+    history_platform_token?: string
     cf_database_id?: string
     name?: string
     description?: string
@@ -517,6 +531,8 @@ export const adminApi = {
       ui_platform_token?: string
       livy_url?: string
       livy_platform_token?: string
+      history_url?: string
+      history_platform_token?: string
     }
   ) => apiFetch<{ message: string }>(`/admin/databases/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteDatabase: (id: string) => apiFetch<{ message: string }>(`/admin/databases/${id}`, { method: 'DELETE' }),
