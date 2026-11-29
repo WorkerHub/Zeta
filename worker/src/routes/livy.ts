@@ -302,6 +302,19 @@ async function activeBatchRows(c: Ctx, databaseId: string): Promise<InFlightBatc
   return rows.results
 }
 
+// Writes a refreshed state back to a registry row only while that row is still in flight. A
+// terminal state — most importantly the `killed` written by DELETE /batches/:batchId — must never
+// be downgraded by a late or racy refresh (e.g. a list poll that read the row as in-flight just
+// before the DELETE settled it). The guard keeps terminal states sticky without disturbing the
+// single-flight partial unique index, which only constrains non-terminal rows.
+async function writeStatusIfActive(c: Ctx, rowId: string, state: string): Promise<void> {
+  const T = tables(c.env)
+  const placeholders = TERMINAL_LIVY_STATES.map((_, i) => `?${i + 3}`).join(',')
+  await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET status = ?1 WHERE id = ?2 AND status NOT IN (${placeholders})`)
+    .bind(state, rowId, ...TERMINAL_LIVY_STATES)
+    .run()
+}
+
 // Pulls the live state for one registered batch and writes it back to the registry when the
 // answer is authoritative: a 2xx state, or a 404 (the batch is gone). A transient failure is not
 // written back, so a flaky Livy read can never release the single-flight slot on its own.
@@ -315,8 +328,7 @@ async function refreshBatchStatus(c: Ctx, target: ResolvedLivyTarget, row: InFli
     state = 'unknown'
   }
   if (state !== null) {
-    const T = tables(c.env)
-    await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET status = ?1 WHERE id = ?2`).bind(state, row.id).run()
+    await writeStatusIfActive(c, row.id, state)
   }
   return state
 }
@@ -328,15 +340,13 @@ async function settleBatchStatus(c: Ctx, rowId: string, res: LivyFetchResult): P
   if (res.ok && res.data && typeof res.data === 'object') {
     const d = res.data as Record<string, unknown>
     if (typeof d.state === 'string') {
-      const T = tables(c.env)
-      await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET status = ?1 WHERE id = ?2`).bind(d.state, rowId).run()
+      await writeStatusIfActive(c, rowId, d.state)
       return d.state
     }
     return 'unknown'
   }
   if (res.status === 404) {
-    const T = tables(c.env)
-    await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET status = 'unknown' WHERE id = ?1`).bind(rowId).run()
+    await writeStatusIfActive(c, rowId, 'unknown')
   }
   return 'unknown'
 }
@@ -511,8 +521,16 @@ livy.get('/:id/livy/batches', async (c) => {
 
   const results = await Promise.all(
     rows.results.map(async (row) => {
-      const res = await livyFetch(target, `/batches/${encodeURIComponent(String(row.batch_id))}`)
-      const state = await settleBatchStatus(c, row.id, res)
+      // Terminal rows are settled for good: re-querying Livy for a killed batch (which Livy has
+      // already purged, so it answers 404) would downgrade the sticky `killed` back to `unknown`.
+      // Surface the stored terminal state directly and never touch the registry.
+      const state = isTerminalLivyState(row.status)
+        ? row.status
+        : await settleBatchStatus(
+            c,
+            row.id,
+            await livyFetch(target, `/batches/${encodeURIComponent(String(row.batch_id))}`)
+          )
       return {
         id: row.id,
         batch_id: row.batch_id,
@@ -549,13 +567,13 @@ livy.get('/:id/livy/batches/:batchId', async (c) => {
   const batchId = encodeURIComponent(String(batchIdNum))
   const res = await livyFetch(target, `/batches/${batchId}`)
   if (res.status === 404) {
-    await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET status = 'unknown' WHERE id = ?1`).bind(batchRow.id).run()
+    await writeStatusIfActive(c, batchRow.id, 'unknown')
     return c.json({ error: 'Batch not found' }, 404)
   }
   if (res.ok && res.data && typeof res.data === 'object') {
     const d = res.data as Record<string, unknown>
     if (typeof d.state === 'string') {
-      await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET status = ?1 WHERE id = ?2`).bind(d.state, batchRow.id).run()
+      await writeStatusIfActive(c, batchRow.id, d.state)
     }
     // The Livy batch detail's own appId is untrustworthy in client mode; surface the registry value.
     return c.json({ ...d, appId: batchRow.app_id ?? null }, res.status as 200)
