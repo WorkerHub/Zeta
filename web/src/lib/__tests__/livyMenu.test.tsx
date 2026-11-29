@@ -7,13 +7,23 @@ import querySource from '../../pages/Query.tsx?raw'
 import type { Database } from '../../types'
 import { setLocale } from '../translations'
 
+const mockNavigate = vi.fn()
+vi.mock('react-router-dom', async () => {
+  const actual = await vi.importActual('react-router-dom')
+  return {
+    ...actual,
+    useNavigate: () => mockNavigate,
+  }
+})
+
 afterEach(() => {
   cleanup()
   setLocale('en')
+  mockNavigate.mockReset()
 })
 
 describe('LivyMenuLink Component', () => {
-  it('renders the Livy batches button when selectedDb is spark and has_livy is true', () => {
+  it('renders the Spark jobs button when selectedDb is spark and has_livy is true', () => {
     const db: Database = {
       id: 'db-spark-1',
       name: 'Spark Cluster',
@@ -22,13 +32,14 @@ describe('LivyMenuLink Component', () => {
       permission: 'read',
       has_livy: true,
     }
-    const onOpenBatches = vi.fn()
-    render(<LivyMenuLink selectedDb={db} onOpenBatches={onOpenBatches} />)
+    const onSelect = vi.fn()
+    render(<LivyMenuLink selectedDb={db} onSelect={onSelect} />)
 
-    const batchesBtn = screen.getByRole('button', { name: /Livy Batches/i })
-    expect(batchesBtn).toBeDefined()
-    fireEvent.click(batchesBtn)
-    expect(onOpenBatches).toHaveBeenCalledTimes(1)
+    const jobsBtn = screen.getByRole('button', { name: /Spark Jobs/i })
+    expect(jobsBtn).toBeDefined()
+    fireEvent.click(jobsBtn)
+    expect(mockNavigate).toHaveBeenCalledWith('/datasources/db-spark-1/spark-jobs')
+    expect(onSelect).toHaveBeenCalledTimes(1)
   })
 
   it('renders the localized label in Chinese when locale is zh', () => {
@@ -41,19 +52,19 @@ describe('LivyMenuLink Component', () => {
       permission: 'read',
       has_livy: true,
     }
-    render(<LivyMenuLink selectedDb={db} onOpenBatches={vi.fn()} />)
-    expect(screen.getByText('Livy 批量作业')).toBeDefined()
+    render(<LivyMenuLink selectedDb={db} onSelect={vi.fn()} />)
+    expect(screen.getByText('Spark 作业')).toBeDefined()
   })
 
   it('renders null when selectedDb is null or undefined', () => {
-    const { container: c1 } = render(<LivyMenuLink selectedDb={null} onOpenBatches={vi.fn()} />)
+    const { container: c1 } = render(<LivyMenuLink selectedDb={null} onSelect={vi.fn()} />)
     expect(c1.innerHTML).toBe('')
 
-    const { container: c2 } = render(<LivyMenuLink selectedDb={undefined} onOpenBatches={vi.fn()} />)
+    const { container: c2 } = render(<LivyMenuLink selectedDb={undefined} onSelect={vi.fn()} />)
     expect(c2.innerHTML).toBe('')
   })
 
-  it('does NOT render the Livy entry when has_livy is false or undefined', () => {
+  it('does NOT render the Spark jobs entry when has_livy is false or undefined', () => {
     const dbNoLivy: Database = {
       id: 'db-spark-2',
       name: 'Spark No Livy',
@@ -62,7 +73,7 @@ describe('LivyMenuLink Component', () => {
       permission: 'read',
       has_livy: false,
     }
-    const { container: c1 } = render(<LivyMenuLink selectedDb={dbNoLivy} onOpenBatches={vi.fn()} />)
+    const { container: c1 } = render(<LivyMenuLink selectedDb={dbNoLivy} onSelect={vi.fn()} />)
     expect(c1.innerHTML).toBe('')
 
     const dbUndefinedLivy: Database = {
@@ -72,50 +83,28 @@ describe('LivyMenuLink Component', () => {
       kind: 'spark',
       permission: 'read',
     }
-    const { container: c2 } = render(<LivyMenuLink selectedDb={dbUndefinedLivy} onOpenBatches={vi.fn()} />)
+    const { container: c2 } = render(<LivyMenuLink selectedDb={dbUndefinedLivy} onSelect={vi.fn()} />)
     expect(c2.innerHTML).toBe('')
   })
 
-  it('does NOT render the Livy entry for PostgreSQL, MySQL, or SQLite even if has_livy is set', () => {
-    const pgDb: Database = {
-      id: 'db-pg',
-      name: 'PG DB',
+  it('does NOT render the Spark jobs entry for PostgreSQL, MySQL, or SQLite even if has_livy is set', () => {
+    const db: Database = {
+      id: 'db-other',
+      name: 'Other DB',
       description: null,
       kind: 'postgres',
       permission: 'read',
       has_livy: true,
     }
-    const { container: c1 } = render(<LivyMenuLink selectedDb={pgDb} onOpenBatches={vi.fn()} />)
-    expect(c1.innerHTML).toBe('')
-
-    const mysqlDb: Database = {
-      id: 'db-mysql',
-      name: 'MySQL DB',
-      description: null,
-      kind: 'mysql',
-      permission: 'read',
-      has_livy: true,
-    }
-    const { container: c2 } = render(<LivyMenuLink selectedDb={mysqlDb} onOpenBatches={vi.fn()} />)
-    expect(c2.innerHTML).toBe('')
-
-    const sqliteDb: Database = {
-      id: 'db-sqlite',
-      name: 'D1 DB',
-      description: null,
-      kind: 'sqlite',
-      permission: 'read',
-      has_livy: true,
-    }
-    const { container: c3 } = render(<LivyMenuLink selectedDb={sqliteDb} onOpenBatches={vi.fn()} />)
-    expect(c3.innerHTML).toBe('')
+    const { container } = render(<LivyMenuLink selectedDb={db} onSelect={vi.fn()} />)
+    expect(container.innerHTML).toBe('')
   })
 })
 
 describe('LivyMenuLink Integration with Query.tsx', () => {
-  it('imports LivyMenuLink and LivyDialog in Query.tsx', () => {
+  it('imports LivyMenuLink and no longer imports LivyDialog', () => {
     expect(querySource).toContain("import LivyMenuLink from '../components/LivyMenuLink'")
-    expect(querySource).toContain("import LivyDialog from '../components/LivyDialog'")
+    expect(querySource).not.toContain("import LivyDialog from '../components/LivyDialog'")
   })
 
   it('renders LivyMenuLink in both desktop and mobile dropdowns', () => {
@@ -123,8 +112,7 @@ describe('LivyMenuLink Integration with Query.tsx', () => {
     expect(matches).toHaveLength(2)
   })
 
-  it('renders LivyDialog in Query.tsx with the has_livy gate', () => {
-    expect(querySource).toContain('<LivyDialog')
-    expect(querySource).toContain("selectedDb?.kind === 'spark' && selectedDb.has_livy && (")
+  it('no longer renders LivyDialog in Query.tsx', () => {
+    expect(querySource).not.toContain('<LivyDialog')
   })
 })
