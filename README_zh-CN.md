@@ -98,6 +98,7 @@
 | `D1_DATABASE_ID` | 第一步中的 D1 Database ID |
 | `KV_NAMESPACE_ID` | 第一步中的 KV Namespace ID |
 | `ALLOW_APP_DB_AS_TARGET` | *（可选，默认关闭——不设置或留空即为关）* 部署时注入 `wrangler.toml`。设为 `true` 后，允许把 Zeta 自身的应用库添加为查询目标——适用于多个项目共用一个 D1 的部署。其他任何取值都保持排除。开启后应用库带有护栏：有效权限封顶为 `write`（`DROP`/`TRUNCATE` 等删除类语句一律被拒，且无法对它授予 `write_drop`），应用内部表（`users`、`settings`、`notebooks`……即 `TABLE_PREFIX` 生效后的全部内部表，外加迁移账本表 `_<前缀>_schema_migrations`）只读——管理员也不例外；无法确定目标表的写语句一律拒绝。 |
+| `LIVY_JARS_DIR` | *（可选，默认 `/data/jars`）* 部署时注入 `wrangler.toml`——普通 Variable，**不是密钥**。用于把 Livy 提交时的裸文件名（无 `://` 协议、无前导 `/` 的 jar 名）解析到白名单目录后再转发给 Spark Livy。修改后需重新部署。 |
 
 ---
 
@@ -120,9 +121,9 @@
 | `APP_URL` | 你的 Worker 地址，例如 `https://zeta.yourname.workers.dev` 或自定义域名。请填写用户实际访问的 `https://` 地址：它是 CORS 唯一允许的来源、Passkey 的 RP ID、邮件链接的前缀，也是所有登录令牌的签发方/受众（之后修改会让所有用户重新登录） |
 | `TABLE_PREFIX` | *（可选）* 所有内部 D1 表的前缀。三态：**未设置** → 默认前缀 `zeta`（`zeta_users`、`zeta_settings` 等）；**设为某个值** → 原样使用该值（大小写保留）并自动补尾 `_`（`kp` → `kp_users`，`ZETA` → `ZETA_users`；非法字符会报错）；**设为空字符串** → 不带前缀（由你自行承担表名冲突风险）。必须在**调用 setup 接口之前**定好，初始化后不可更改。 |
 | `ALLOW_APP_DB_AS_TARGET` | *（可选，默认关闭——不设置或留空即为关）* 部署时注入 `wrangler.toml`。设为 `true` 后，允许把 Zeta 自身的应用库添加为查询目标——适用于多个项目共用一个 D1 的部署。其他任何取值都保持排除。开启后应用库带有护栏：有效权限封顶为 `write`（`DROP`/`TRUNCATE` 等删除类语句一律被拒，且无法对它授予 `write_drop`），应用内部表（`users`、`settings`、`notebooks`……即 `TABLE_PREFIX` 生效后的全部内部表，外加迁移账本表 `_<前缀>_schema_migrations`）只读——管理员也不例外；无法确定目标表的写语句一律拒绝。 |
-> `CF_ACCOUNT_ID`、`ZETA_APP_DB_ID` 与 `ALLOW_APP_DB_AS_TARGET` 会在部署时由 GitHub Variables `CLOUDFLARE_ACCOUNT_ID`、`D1_DATABASE_ID`、`ALLOW_APP_DB_AS_TARGET`（第二步）注入，**不要在这里手动设置**。`ALLOW_APP_DB_AS_TARGET` 是可选项且失败关闭：GitHub Variable 未设置或为空时部署注入 `false`，开关保持关闭；其余两个为必填项，缺值会导致部署失败。
+> `CF_ACCOUNT_ID`、`ZETA_APP_DB_ID`、`ALLOW_APP_DB_AS_TARGET` 与 `LIVY_JARS_DIR` 会在部署时由 GitHub Variables `CLOUDFLARE_ACCOUNT_ID`、`D1_DATABASE_ID`、`ALLOW_APP_DB_AS_TARGET`、`LIVY_JARS_DIR`（第二步）注入，**不要在这里手动设置**。`ALLOW_APP_DB_AS_TARGET` 是可选项且失败关闭：GitHub Variable 未设置或为空时部署注入 `false`，开关保持关闭；`LIVY_JARS_DIR` 是可选项，默认 `/data/jars`；其余为必填项，缺值会导致部署失败。
 
-> 修改 `ALLOW_APP_DB_AS_TARGET` 需要重新部署（推送到 `main` 或重跑部署工作流）：该值通过 `wrangler.toml` 的 `[vars]` 到达 Worker，不走 Dashboard。
+> 修改 `ALLOW_APP_DB_AS_TARGET` 或 `LIVY_JARS_DIR` 需要重新部署（推送到 `main` 或重跑部署工作流）：该值通过 `wrangler.toml` 的 `[vars]` 到达 Worker，不走 Dashboard。
 
 > `ENCRYPTION_KEY` 与上面这些 Dashboard 变量完全隔离于 GitHub（三个 CI 密钥放在 GitHub Secrets，见第二步）。`wrangler.toml` 中的 `keep_vars = true` 确保每次部署不会覆盖这些 Dashboard 值。
 
@@ -141,20 +142,22 @@ git push origin main
 2. 构建 React 前端
 3. 将 GitHub Variables 中的 ID 注入 `wrangler.toml`
 4. 运行 `wrangler deploy`
+5. 应用待执行的 D1 迁移（经 Worker 的 `*.workers.dev` 地址调 `POST /api/setup`）
 
 在仓库的 **Actions** 标签页可以实时查看部署进度。
 
 ---
 
-### 第五步 — 初始化数据库
+### 第五步 — 数据库初始化（手动兜底）
 
-首次部署成功后，**发送一次**以下请求来创建所有数据表并写入默认配置（secret 放在请求体中，不会出现在浏览器历史、访问日志或 `Referer` 请求头里）：
+部署现在会在每次部署后自动应用 Schema（第四步第 5 条），正常情况下无需手动操作。下面的请求只是兜底——例如自动步骤被跳过或失败、或你想手动确认 Schema 时使用。它幂等且可重复执行：
 
 ```bash
 curl -X POST https://<你的域名>/api/setup \
-  -H 'Content-Type: application/json' \
-  -d '{"secret":"<SETUP_SECRET>"}'
+  -H 'X-Setup-Secret: <SETUP_SECRET>'
 ```
+
+密钥只放在 `X-Setup-Secret` 请求头里，绝不进 URL、浏览器历史、访问日志或 `Referer` 请求头。
 
 成功后返回：
 
@@ -164,11 +167,11 @@ curl -X POST https://<你的域名>/api/setup \
 
 > 现在也有一个 `/setup` 页面入口，对大多数用户而言比在终端里敲命令更方便：它提交的是同一个 `POST /api/setup` 请求（带上密钥），因此受到相同的限流保护。管理员可以在**管理后台 → 设置**里隐藏该页面（`setup_page_enabled`，默认开启）——这个开关**只影响页面**；`POST /api/setup` 仍可用密钥调用，作为升级 / 救急通道。`POST /api/setup` 按来源 IP 限流：**每 10 分钟 3 次**（超限返回 `429` 并带 `Retry-After` 头），计数发生在密钥校验之前。
 
-> 该接口是幂等的，重复调用不会造成任何破坏，可安全地多次调用。它执行 `worker/src/lib/migrations.ts` 里版本化的 Schema 迁移，并把每条已执行的迁移记录在账本表 `_<前缀>_schema_migrations` 中（见[Schema 迁移](#schema-迁移)）。重复调用只会执行账本里尚未记录的迁移，并在响应的 `migrations` 字段里逐条给出 `applied` / `skipped`；部署带新迁移的版本后仍应调用一次。
+> 该接口是幂等的，重复调用不会造成任何破坏，可安全地多次调用。它执行 `worker/src/lib/migrations.ts` 里版本化的 Schema 迁移，并把每条已执行的迁移记录在账本表 `_<前缀>_schema_migrations` 中（见[Schema 迁移](#schema-迁移)）。重复调用只会执行账本里尚未记录的迁移，并在响应的 `migrations` 字段里逐条给出 `applied` / `skipped`。
 >
 > 旧版本使用的 `GET /api/setup/<SETUP_SECRET>` 已废弃：现在会返回 `405` 且不执行任何操作。如果曾经访问过旧 URL，建议轮换 `SETUP_SECRET`。
 
-> 数据库初始化后，已登录的管理员也可以在**管理后台 → 设置**里直接点「检查并升级数据库」按钮执行同样的检查与升级，无需密钥——管理员会话本身就是凭据。首次初始化仍需通过 `/setup` 页面或上面的 `curl` 命令。
+> 数据库初始化后，已登录的管理员也可以在**管理后台 → 设置**里直接点「检查并升级数据库」按钮执行同样的检查与升级，无需密钥——管理员会话本身就是凭据。全新安装时，第一个账号仍在 `/register` 注册（第一个用户自动成为管理员）。
 
 ---
 
@@ -322,6 +325,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | `D1_DATABASE_ID` | Variable | D1 数据库 ID |
 | `KV_NAMESPACE_ID` | Variable | KV 命名空间 ID |
 | `ALLOW_APP_DB_AS_TARGET` | Variable | *（可选，默认关闭）* 部署时注入 Worker；设为 `true` 允许把应用自身的数据库作为查询目标。未设置或为空时注入 `false`，开关保持关闭 |
+| `LIVY_JARS_DIR` | Variable | *（可选，默认 `/data/jars`）* 部署时注入的普通 Variable（非密钥），裸 Livy jar 名的白名单目录。修改后需重新部署。 |
 
 ### Cloudflare 控制台（手动配置）
 

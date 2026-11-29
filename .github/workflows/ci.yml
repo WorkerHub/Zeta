@@ -31,7 +31,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Test deploy checks
-        run: node --test .github/scripts/test-deploy-checks.mjs
+        run: node --test .github/scripts/
 
       - name: Lint
         run: pnpm lint
