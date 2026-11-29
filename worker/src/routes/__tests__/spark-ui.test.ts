@@ -394,7 +394,7 @@ describe('/spark-ui proxying with signed cookie', () => {
     expect(headers.get('Authorization')).not.toContain('original-caller-token')
   })
 
-  it('proxies subpaths /spark-ui/proxy/<app-id>/jobs/ to upstream /proxy/<app-id>/jobs/', async () => {
+  it('proxies subpaths /spark-ui/proxy/<app-id>/jobs/ to upstream /jobs/ (proxy segment stripped)', async () => {
     const e = env()
     const cookie = await setupSession(e)
 
@@ -412,7 +412,28 @@ describe('/spark-ui proxying with signed cookie', () => {
     expect(res.status).toBe(200)
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [calledUrl] = fetchMock.mock.calls[0] as [string, RequestInit]
-    expect(calledUrl).toBe(`${UI_URL}/proxy/app-20261128-0001/jobs/?field=val`)
+    expect(calledUrl).toBe(`${UI_URL}/jobs/?field=val`)
+  })
+
+  it('proxies /spark-ui/proxy/<app-id>/static/... to upstream /static/... (static assets)', async () => {
+    const e = env()
+    const cookie = await setupSession(e)
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(new Uint8Array([5, 6, 7]), {
+        status: 200,
+        headers: { 'Content-Type': 'text/css' },
+      })
+    )
+
+    const res = await callWorker(e, '/spark-ui/proxy/app-20261128-0001/static/webui.css', {
+      headers: { Cookie: `spark_ui_session=${cookie}` },
+    })
+
+    expect(res.status).toBe(200)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [calledUrl] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(calledUrl).toBe(`${UI_URL}/static/webui.css`)
   })
 
   it('proxies static assets and passes through Content-Type', async () => {
@@ -451,7 +472,7 @@ describe('/spark-ui proxying with signed cookie', () => {
       headers: { Cookie: `spark_ui_session=${cookie}` },
     })
     expect(res1.status).toBe(302)
-    expect(res1.headers.get('Location')).toBe('/spark-ui/proxy/app-1/jobs/')
+    expect(res1.headers.get('Location')).toBe('/spark-ui/jobs/')
 
     // Case 2: absolute redirect matching UI origin
     fetchMock.mockResolvedValueOnce(
@@ -464,7 +485,7 @@ describe('/spark-ui proxying with signed cookie', () => {
       headers: { Cookie: `spark_ui_session=${cookie}` },
     })
     expect(res2.status).toBe(302)
-    expect(res2.headers.get('Location')).toBe('/spark-ui/proxy/app-2/stages/?x=1')
+    expect(res2.headers.get('Location')).toBe('/spark-ui/stages/?x=1')
     expect(res2.headers.get('Location')).not.toContain(UI_URL)
 
     // Case 3: redirect to root /
@@ -491,7 +512,7 @@ describe('/spark-ui proxying with signed cookie', () => {
       headers: { Cookie: `spark_ui_session=${cookie}` },
     })
     expect(res4.status).toBe(302)
-    expect(res4.headers.get('Location')).toBe('/spark-ui/proxy/app-1/jobs')
+    expect(res4.headers.get('Location')).toBe('/spark-ui/jobs')
 
     // Case 5: relative redirect with excessive ../ never escapes /spark-ui
     fetchMock.mockResolvedValueOnce(
@@ -599,10 +620,10 @@ describe('/spark-ui proxying with signed cookie', () => {
       // https://zeta.oneboy.app/spark-ui/proxy/local-<appId>/static/webui.css.
       const proxyBase = 'https://zeta.oneboy.app'
       expect(rewriteSparkUiUrl(`${proxyBase}/spark-ui/proxy/local-1795879633814/static/webui.css`, UI_URL)).toBe(
-        '/spark-ui/proxy/local-1795879633814/static/webui.css'
+        '/spark-ui/static/webui.css'
       )
       expect(rewriteSparkUiUrl(`${proxyBase}/spark-ui/proxy/local-1795879633814/static/sorttable.js`, UI_URL)).toBe(
-        '/spark-ui/proxy/local-1795879633814/static/sorttable.js'
+        '/spark-ui/static/sorttable.js'
       )
       expect(rewriteSparkUiUrl(`${proxyBase}/spark-ui/jobs/`, UI_URL)).toBe('/spark-ui/jobs/')
       expect(rewriteSparkUiUrl(`${proxyBase}/spark-ui/`, UI_URL)).toBe('/spark-ui/')
@@ -613,25 +634,31 @@ describe('/spark-ui proxying with signed cookie', () => {
       expect(rewriteSparkUiUrl(`${UI_URL}/spark-ui/static/webui.css`, UI_URL)).toBe('/spark-ui/static/webui.css')
       expect(rewriteSparkUiUrl(`${UI_URL}/spark-ui/jobs/`, UI_URL)).toBe('/spark-ui/jobs/')
     })
+
+    it('strips the spurious /proxy/<appId>/ segment and preserves query/hash', () => {
+      expect(rewriteSparkUiUrl('/spark-ui/proxy/local-1/static/webui.css', UI_URL)).toBe('/spark-ui/static/webui.css')
+      expect(rewriteSparkUiUrl('/proxy/local-1/jobs/', UI_URL)).toBe('/spark-ui/jobs/')
+      expect(rewriteSparkUiUrl('/spark-ui/proxy/local-1?sort=id', UI_URL)).toBe('/spark-ui?sort=id')
+    })
   })
 
   describe('rewriteSparkUiLocation', () => {
     it('normalises an absolute Location carrying the /spark-ui prefix (proxyBase host) to same-origin', () => {
       const proxyBase = 'https://zeta.oneboy.app'
       expect(rewriteSparkUiLocation(`${proxyBase}/spark-ui/proxy/local-1795879633814/SQL/`, UI_URL)).toBe(
-        '/spark-ui/proxy/local-1795879633814/SQL/'
+        '/spark-ui/SQL/'
       )
       expect(rewriteSparkUiLocation(`${proxyBase}/spark-ui/jobs/`, UI_URL)).toBe('/spark-ui/jobs/')
       expect(rewriteSparkUiLocation(`${proxyBase}/spark-ui/`, UI_URL)).toBe('/spark-ui/')
     })
 
     it('keeps rewriting absolute ui_url Locations to /spark-ui and leaves external hosts untouched', () => {
-      expect(rewriteSparkUiLocation(`${UI_URL}/proxy/app-1/jobs/`, UI_URL)).toBe('/spark-ui/proxy/app-1/jobs/')
+      expect(rewriteSparkUiLocation(`${UI_URL}/proxy/app-1/jobs/`, UI_URL)).toBe('/spark-ui/jobs/')
       expect(rewriteSparkUiLocation('https://spark.apache.org/docs', UI_URL)).toBe('https://spark.apache.org/docs')
     })
 
     it('keeps rewriting relative Locations into /spark-ui prefix', () => {
-      expect(rewriteSparkUiLocation('/proxy/app-1/jobs/', UI_URL)).toBe('/spark-ui/proxy/app-1/jobs/')
+      expect(rewriteSparkUiLocation('/proxy/app-1/jobs/', UI_URL)).toBe('/spark-ui/jobs/')
       expect(rewriteSparkUiLocation('/', UI_URL)).toBe('/spark-ui/')
     })
   })
@@ -696,7 +723,7 @@ describe('/spark-ui proxying with signed cookie', () => {
       const raw = `<head><base href="${proxyBase}/spark-ui/proxy/local-1795879633814/"></head>`
       const rewritten = rewriteSparkUiHtml(raw, UI_URL)
       expect(rewritten).not.toContain(proxyBase)
-      expect(rewritten).toContain('<base href="/spark-ui/proxy/local-1795879633814/">')
+      expect(rewritten).toContain('<base href="/spark-ui/">')
     })
 
     it('strips all mentions of upstream ui_url origin so private address is never leaked', () => {
@@ -725,11 +752,11 @@ describe('/spark-ui proxying with signed cookie', () => {
       `
       const rewritten = rewriteSparkUiHtml(raw, UI_URL)
       expect(rewritten).not.toContain(proxyBase)
-      expect(rewritten).toContain('href="/spark-ui/proxy/local-1795879633814/static/bootstrap.min.css"')
-      expect(rewritten).toContain('href="/spark-ui/proxy/local-1795879633814/static/webui.css"')
-      expect(rewritten).toContain('src="/spark-ui/proxy/local-1795879633814/static/webui.js"')
-      expect(rewritten).toContain('src="/spark-ui/proxy/local-1795879633814/static/spark-logo.svg"')
-      expect(rewritten).toContain('href="/spark-ui/proxy/local-1795879633814/stages/"')
+      expect(rewritten).toContain('href="/spark-ui/static/bootstrap.min.css"')
+      expect(rewritten).toContain('href="/spark-ui/static/webui.css"')
+      expect(rewritten).toContain('src="/spark-ui/static/webui.js"')
+      expect(rewritten).toContain('src="/spark-ui/static/spark-logo.svg"')
+      expect(rewritten).toContain('href="/spark-ui/stages/"')
     })
   })
 

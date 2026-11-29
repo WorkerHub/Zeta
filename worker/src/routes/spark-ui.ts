@@ -11,6 +11,15 @@ import type { DatabaseRow, Env, Variables } from '../types'
 const sparkUi = new Hono<{ Bindings: Env; Variables: Variables }>()
 sparkUi.use('*', requireAuth)
 
+// Upstream Spark runs with spark.ui.reverseProxy=true and a proxyBase such as
+// https://zeta.oneboy.app/spark-ui/proxy/local-<appId>. It therefore bakes a spurious
+// /proxy/<appId>/ segment into every URL and Location it emits. Zeta serves the Spark UI directly
+// at /spark-ui/<rest> and forwards to ui_url/<rest>, so that segment never names a real upstream
+// resource and must be dropped on both the rewrite side and the proxy side.
+function stripSparkUiProxySegment(path: string): string {
+  return path.replace(/^(\/spark-ui)?\/proxy\/[^/?#]+/, '$1')
+}
+
 export function rewriteSparkUiLocation(location: string, uiUrl: string, requestUrl?: string): string {
   try {
     const locUrl = new URL(location)
@@ -28,7 +37,7 @@ export function rewriteSparkUiLocation(location: string, uiUrl: string, requestU
       pathAndQuery.startsWith('/spark-ui?') ||
       pathAndQuery.startsWith('/spark-ui#')
     ) {
-      return pathAndQuery
+      return stripSparkUiProxySegment(pathAndQuery)
     }
 
     if (locUrl.origin === targetUrl.origin) {
@@ -39,7 +48,7 @@ export function rewriteSparkUiLocation(location: string, uiUrl: string, requestU
       if (!p.startsWith('/')) {
         p = `/${p}`
       }
-      return `/spark-ui${p}`
+      return stripSparkUiProxySegment(`/spark-ui${p}`)
     }
     return location
   } catch {
@@ -49,10 +58,10 @@ export function rewriteSparkUiLocation(location: string, uiUrl: string, requestU
       location.startsWith('/spark-ui?') ||
       location.startsWith('/spark-ui#')
     ) {
-      return location
+      return stripSparkUiProxySegment(location)
     }
     if (location.startsWith('/')) {
-      return `/spark-ui${location}`
+      return stripSparkUiProxySegment(`/spark-ui${location}`)
     }
     if (requestUrl) {
       try {
@@ -61,13 +70,13 @@ export function rewriteSparkUiLocation(location: string, uiUrl: string, requestU
         if (!pathname.startsWith('/spark-ui')) {
           pathname = `/spark-ui${pathname.startsWith('/') ? pathname : `/${pathname}`}`
         }
-        return `${pathname}${resolved.search}${resolved.hash}`
+        return stripSparkUiProxySegment(`${pathname}${resolved.search}${resolved.hash}`)
       } catch {
         // Fall back
       }
     }
     const clean = location.replace(/^(\.\.\/)+/, '')
-    return `/spark-ui/${clean}`
+    return stripSparkUiProxySegment(`/spark-ui/${clean}`)
   }
 }
 
@@ -103,7 +112,7 @@ export function rewriteSparkUiUrl(val: string, uiUrl: string, _requestUrl?: stri
       pathAndQuery.startsWith('/spark-ui?') ||
       pathAndQuery.startsWith('/spark-ui#')
     ) {
-      return pathAndQuery
+      return stripSparkUiProxySegment(pathAndQuery)
     }
 
     // Absolute URL on the private ui_url origin (the upstream echoed its own address).
@@ -115,7 +124,7 @@ export function rewriteSparkUiUrl(val: string, uiUrl: string, _requestUrl?: stri
       if (!p.startsWith('/')) {
         p = `/${p}`
       }
-      return `/spark-ui${p}`
+      return stripSparkUiProxySegment(`/spark-ui${p}`)
     }
     // External absolute URL (e.g. https://spark.apache.org)
     return val
@@ -130,26 +139,26 @@ export function rewriteSparkUiUrl(val: string, uiUrl: string, _requestUrl?: stri
     trimmed.startsWith('/spark-ui?') ||
     trimmed.startsWith('/spark-ui#')
   ) {
-    return val
+    return stripSparkUiProxySegment(val)
   }
 
   // Root-relative
   if (trimmed.startsWith('/')) {
-    return `/spark-ui${trimmed}`
+    return stripSparkUiProxySegment(`/spark-ui${trimmed}`)
   }
 
   // Relative with ./ or ../ or naked relative
   if (trimmed.startsWith('./')) {
     const rest = trimmed.slice(2)
-    return rest.startsWith('/') ? `/spark-ui${rest}` : `/spark-ui/${rest}`
+    return stripSparkUiProxySegment(rest.startsWith('/') ? `/spark-ui${rest}` : `/spark-ui/${rest}`)
   }
   if (trimmed.startsWith('../')) {
     const clean = trimmed.replace(/^(\.\.\/)+/, '')
-    return clean.startsWith('/') ? `/spark-ui${clean}` : `/spark-ui/${clean}`
+    return stripSparkUiProxySegment(clean.startsWith('/') ? `/spark-ui${clean}` : `/spark-ui/${clean}`)
   }
 
   // Naked relative like "static/bootstrap.min.css" or "jobs/job?id=1"
-  return `/spark-ui/${trimmed}`
+  return stripSparkUiProxySegment(`/spark-ui/${trimmed}`)
 }
 
 export function rewriteSparkUiHtml(html: string, uiUrl: string, requestUrl?: string): string {
@@ -329,6 +338,9 @@ async function handleSparkUi(c: Context<{ Bindings: Env; Variables: Variables }>
   } else if (!remainder.startsWith('/')) {
     remainder = `/${remainder}`
   }
+  // Spark's own links carry /proxy/<appId>/; the reverse proxy serves the Spark UI at ui_url/<rest>,
+  // so drop that spurious segment before forwarding instead of 302-ing back to the root.
+  remainder = stripSparkUiProxySegment(remainder) || '/'
   const targetUrl = `${resolved.ui_url}${remainder}${reqUrl.search}`
 
   // Forward headers (excluding caller's Authorization, Cookies, Host)
