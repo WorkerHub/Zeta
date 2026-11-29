@@ -1055,6 +1055,54 @@ describe('Livy batch termination', () => {
     })
   })
 
+  it('keeps the killed state sticky when the list re-polls after termination (Livy 404)', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    await env.DB.prepare(`
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status)
+      VALUES ('b42', ?1, 42, 'u1', 'hdfs:///app.jar', NULL, 100, 'running')
+    `)
+      .bind(sparkDbId)
+      .run()
+
+    // Terminate the job: Livy confirms the DELETE, the registry settles to the terminal `killed`.
+    mockFetchHandler = (url, init) => {
+      if (url === `${LIVY_URL}/batches/42` && init?.method === 'DELETE') {
+        return new Response(JSON.stringify({ msg: 'deleted' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+
+    const killRes = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches/42`, {
+      method: 'DELETE',
+      headers: await bearer(env, 'u1', 'member'),
+    })
+    expect(killRes.status).toBe(200)
+    expect(
+      await env.DB.prepare('SELECT status FROM livy_batches WHERE id = ?1').bind('b42').first<{ status: string }>()
+    ).toEqual({ status: 'killed' })
+
+    // The batch is now gone from Livy, so the next list poll gets a 404. The terminal `killed`
+    // state must stick rather than being overwritten with `unknown`.
+    mockFetchHandler = () =>
+      new Response('Batch 42 not found', { status: 404, headers: { 'Content-Type': 'text/plain' } })
+
+    const listRes = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches`, {
+      headers: await bearer(env, 'u1', 'member'),
+    })
+    expect(listRes.status).toBe(200)
+    const listJson = (await listRes.json()) as { results: Array<Record<string, unknown>> }
+    expect(listJson.results[0]).toMatchObject({ batch_id: 42, state: 'killed' })
+
+    expect(
+      await env.DB.prepare('SELECT status FROM livy_batches WHERE id = ?1').bind('b42').first<{ status: string }>()
+    ).toEqual({
+      status: 'killed',
+    })
+  })
+
   it('allows an admin to terminate another user’s job, but hides it from a non-owner with 404', async () => {
     const { env, sparkDbId } = await createTestEnv()
     await env.DB.prepare(`
