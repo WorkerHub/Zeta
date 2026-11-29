@@ -82,6 +82,10 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(appVersion()),
   },
   build: {
+    // Emit woff/woff2 as same-origin /assets/* files instead of inlining small fonts as data: URIs.
+    // The production CSP font-src ('self' https://fonts.gstatic.com) has no data:, so an inlined
+    // JetBrains Mono woff2 would be blocked and fall back to the system monospace stack.
+    assetsInlineLimit: 0,
     rollupOptions: {
       output: {
         manualChunks(id) {
