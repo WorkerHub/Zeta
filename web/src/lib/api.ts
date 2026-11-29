@@ -9,9 +9,6 @@ import type {
   JarRef,
   LivyBatch,
   LivyBatchLog,
-  LivySession,
-  LivySessionKind,
-  LivyStatement,
   Notebook,
   NotebookRun,
   NotebookRunSummary,
@@ -566,37 +563,6 @@ export const notebooksApi = {
 // ── Livy endpoints ────────────────────────────────────────────────────────────
 
 export const livyApi = {
-  createSession: (databaseId: string, kind: LivySessionKind) =>
-    apiFetch<LivySession>(`/databases/${encodeURIComponent(databaseId)}/livy/sessions`, {
-      method: 'POST',
-      body: JSON.stringify({ kind }),
-    }),
-
-  getSession: (databaseId: string, sessionId: number | string) =>
-    apiFetch<LivySession>(
-      `/databases/${encodeURIComponent(databaseId)}/livy/sessions/${encodeURIComponent(String(sessionId))}`
-    ),
-
-  deleteSession: (databaseId: string, sessionId: number | string) =>
-    apiFetch<{ message: string }>(
-      `/databases/${encodeURIComponent(databaseId)}/livy/sessions/${encodeURIComponent(String(sessionId))}`,
-      { method: 'DELETE' }
-    ),
-
-  runStatement: (databaseId: string, sessionId: number | string, code: string, kind?: LivySessionKind) =>
-    apiFetch<LivyStatement>(
-      `/databases/${encodeURIComponent(databaseId)}/livy/sessions/${encodeURIComponent(String(sessionId))}/statements`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ code, ...(kind ? { kind } : {}) }),
-      }
-    ),
-
-  getStatement: (databaseId: string, sessionId: number | string, statementId: number | string) =>
-    apiFetch<LivyStatement>(
-      `/databases/${encodeURIComponent(databaseId)}/livy/sessions/${encodeURIComponent(String(sessionId))}/statements/${encodeURIComponent(String(statementId))}`
-    ),
-
   submitBatch: (databaseId: string, body: { file: string; className?: string; args?: string[] }) =>
     apiFetch<LivyBatch>(`/databases/${encodeURIComponent(databaseId)}/livy/batches`, {
       method: 'POST',

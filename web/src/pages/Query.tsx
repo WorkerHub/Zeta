@@ -122,7 +122,6 @@ export default function QueryPage() {
   const [profilesDialogOpen, setProfilesDialogOpen] = useState(false)
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false)
   const [livyDialogOpen, setLivyDialogOpen] = useState(false)
-  const [livyDialogTab, setLivyDialogTab] = useState<'console' | 'batches'>('console')
   // §7.4: the instance config is admin/manage only — the same right the API requires (an admin, or
   // an exact `manage` grant; `write_drop` does not include it).
   const canManageInstance = user?.role === 'admin' || selectedDb?.permission === 'manage'
@@ -677,14 +676,8 @@ export default function QueryPage() {
                 <SparkUiMenuLink selectedDb={selectedDb} onSelect={() => setShowDbMenu(false)} onError={setPageError} />
                 <LivyMenuLink
                   selectedDb={selectedDb}
-                  onOpenConsole={() => {
-                    setShowDbMenu(false)
-                    setLivyDialogTab('console')
-                    setLivyDialogOpen(true)
-                  }}
                   onOpenBatches={() => {
                     setShowDbMenu(false)
-                    setLivyDialogTab('batches')
                     setLivyDialogOpen(true)
                   }}
                 />
@@ -1081,14 +1074,8 @@ export default function QueryPage() {
               <SparkUiMenuLink selectedDb={selectedDb} onSelect={() => setShowDbMenu(false)} onError={setPageError} />
               <LivyMenuLink
                 selectedDb={selectedDb}
-                onOpenConsole={() => {
-                  setShowDbMenu(false)
-                  setLivyDialogTab('console')
-                  setLivyDialogOpen(true)
-                }}
                 onOpenBatches={() => {
                   setShowDbMenu(false)
-                  setLivyDialogTab('batches')
                   setLivyDialogOpen(true)
                 }}
               />
@@ -1191,15 +1178,9 @@ export default function QueryPage() {
           databaseId={selectedDb.id}
         />
       )}
-      {/* Livy interactive console and batches dialog */}
+      {/* Livy batch jobs dialog */}
       {selectedDb?.kind === 'spark' && selectedDb.has_livy && (
-        <LivyDialog
-          open={livyDialogOpen}
-          onOpenChange={setLivyDialogOpen}
-          database={selectedDb}
-          userId={user?.id ?? ''}
-          defaultTab={livyDialogTab}
-        />
+        <LivyDialog open={livyDialogOpen} onOpenChange={setLivyDialogOpen} database={selectedDb} />
       )}
     </div>
   )
