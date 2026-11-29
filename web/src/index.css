@@ -709,6 +709,20 @@
 }
 
 /*
+ * Editor monospace font (acceptance: the code lines' computed font must be JetBrains Mono).
+ * Query.tsx passes `fontFamily` through @uiw/react-codemirror's `style` prop, which lands as an
+ * inline style on the `.cm-theme` wrapper — an ancestor of the scroller. CodeMirror's base theme
+ * (@codemirror/view) hardcodes `.cm-scroller { font-family: monospace }` and injects it at
+ * runtime after app CSS, so that direct rule on the scroller beats the inherited inline style and
+ * the editor rendered `monospace` → Courier, never JBM. `.cm-editor .cm-scroller` is more specific
+ * than the base rule (0,2,0 vs 0,1,0), so it wins regardless of injection order. `.cm-content` and
+ * `.cm-line` set no font-family of their own and inherit this one.
+ */
+.cm-editor .cm-scroller {
+  font-family: var(--font-mono);
+}
+
+/*
  * Editor text size (pages/Query.tsx): 13px on desktop, 16px below the sm breakpoint — the same
  * 640px line the mobile bottom bar hides at (sm:hidden). iOS Safari zooms the page when a focused
  * editable's computed font-size is under 16px; at 16px it does not, so the fixed bottom bar
