@@ -391,5 +391,26 @@ export function getMigrations(env: Pick<Env, 'TABLE_PREFIX'>): Migration[] {
         )`,
       ].join(';\n'),
     },
+    {
+      // Spark 作业 jar 本地上传登记（#58）。浏览器直传 R2 后 Zeta 登记：`key` 是 R2 对象键（唯一，
+      // 支撑 complete 重试幂等）；`size_bytes` 以 R2 HEAD 返回为准；`sha256` 为客户端计算值，用于
+      // 同账号同哈希复用判定；`expires_at` 为 7 天保留期，到期由清理任务删 R2 对象与登记行。
+      // `user_id` 隔离账号，他人不可见。
+      name: 'schema_v13',
+      sql: [
+        `CREATE TABLE IF NOT EXISTS ${T.spark_jar_uploads} (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES ${T.users}(id) ON DELETE CASCADE,
+          key TEXT NOT NULL UNIQUE,
+          filename TEXT NOT NULL,
+          size_bytes INTEGER NOT NULL,
+          sha256 TEXT NOT NULL,
+          expires_at INTEGER NOT NULL,
+          created_at INTEGER NOT NULL
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_${T.spark_jar_uploads}_user_sha ON ${T.spark_jar_uploads}(user_id, sha256, expires_at)`,
+        `CREATE INDEX IF NOT EXISTS idx_${T.spark_jar_uploads}_expires ON ${T.spark_jar_uploads}(expires_at)`,
+      ].join(';\n'),
+    },
   ]
 }

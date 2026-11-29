@@ -13,7 +13,7 @@ function lines(toml) {
   for (const line of toml.split('\n')) {
     const header = line.match(/^\s*\[\[?([^\]]+)\]\]?\s*$/)
     if (header) tables.push(header[1])
-    const kv = line.match(/^\s*([A-Za-z_]+)\s*=\s*(.+)$/)
+    const kv = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/)
     if (kv) entries.push([kv[1], kv[2].startsWith('"') ? JSON.parse(kv[2]) : kv[2]])
   }
   const values = (key) => entries.filter(([k]) => k === key).map(([, v]) => v)
@@ -26,6 +26,7 @@ const base = {
   D1_DATABASE_NAME: 'zeta-db',
   D1_DATABASE_ID: '11111111-2222-3333-4444-555555555555',
   KV_NAMESPACE_ID: 'fedcba9876543210fedcba9876543210',
+  R2_JAR_BUCKET: 'my-jar-bucket',
 }
 
 describe('patchWrangler', () => {
@@ -39,6 +40,9 @@ describe('patchWrangler', () => {
     expect(values('id')).toEqual([base.KV_NAMESPACE_ID])
     expect(values('CF_ACCOUNT_ID')).toEqual([base.CLOUDFLARE_ACCOUNT_ID])
     expect(values('ZETA_APP_DB_ID')).toEqual([base.D1_DATABASE_ID])
+    expect(values('R2_JAR_BUCKET')).toEqual(['my-jar-bucket'])
+    expect(values('bucket_name')).toEqual(['my-jar-bucket'])
+    expect(values('binding')).toEqual(['ASSETS', 'DB', 'KV', 'SPARK_JARS'])
     // Optional placeholder falls back to its fail-closed default when unset
     expect(values('ALLOW_APP_DB_AS_TARGET')).toEqual(['false'])
     expect(values('LIVY_JARS_DIR')).toEqual(['/data/jars'])
@@ -50,13 +54,14 @@ describe('patchWrangler', () => {
     const { tables, values } = lines(toml)
     expect(values('main')).toEqual(['src/index.ts'])
     expect(tables.filter((t) => t === 'd1_databases')).toHaveLength(1)
-    expect(values('binding')).toEqual(['ASSETS', 'DB', 'KV'])
+    expect(values('binding')).toEqual(['ASSETS', 'DB', 'KV', 'SPARK_JARS'])
     expect(values('database_name')).toEqual([evil])
     expect(values('database_id')).toEqual([base.D1_DATABASE_ID])
   })
 
   it('fails when a required variable is missing', () => {
     expect(() => patchWrangler(template, { ...base, D1_DATABASE_ID: ' ' })).toThrow(/D1_DATABASE_ID/)
+    expect(() => patchWrangler(template, { ...base, R2_JAR_BUCKET: ' ' })).toThrow(/R2_JAR_BUCKET/)
   })
 
   it('fails when the template has already been patched', () => {

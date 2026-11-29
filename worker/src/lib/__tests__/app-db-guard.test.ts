@@ -33,6 +33,7 @@ describe('appInternalTables', () => {
         'zeta_spark_instance_configs',
         'zeta_livy_batches',
         'zeta_waker_executions',
+        'zeta_spark_jar_uploads',
         // The schema-migration ledger is internal too (ONE-352)
         '_zeta_schema_migrations',
       ].sort()

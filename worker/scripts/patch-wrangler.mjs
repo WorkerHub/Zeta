@@ -13,6 +13,10 @@ const PLACEHOLDERS = [
   ['KV_NAMESPACE_ID_PLACEHOLDER', 'KV_NAMESPACE_ID'],
   ['CF_ACCOUNT_ID_PLACEHOLDER', 'CLOUDFLARE_ACCOUNT_ID'],
   ['ZETA_APP_DB_ID_PLACEHOLDER', 'D1_DATABASE_ID'],
+  // R2 bucket name is a GitHub Secret (resource ID), injected into both [[r2_buckets]] and
+  // [vars] R2_JAR_BUCKET so the runtime can build S3 SigV4 presigned URLs (see lib/r2-presign.ts).
+  ['R2_BUCKET_NAME_PLACEHOLDER', 'R2_JAR_BUCKET'],
+  ['R2_JAR_BUCKET_VAR_PLACEHOLDER', 'R2_JAR_BUCKET'],
 ]
 
 // Optional placeholders never fail the build: an unset or blank GitHub repo Variable is

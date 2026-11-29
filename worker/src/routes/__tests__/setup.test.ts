@@ -21,6 +21,7 @@ describe('setup endpoint', () => {
         { name: 'schema_v10', status: 'applied' },
         { name: 'schema_v11', status: 'applied' },
         { name: 'schema_v12', status: 'applied' },
+        { name: 'schema_v13', status: 'applied' },
       ],
       upgraded: [
         'schema_v1: applied',
@@ -35,6 +36,7 @@ describe('setup endpoint', () => {
         'schema_v10: applied',
         'schema_v11: applied',
         'schema_v12: applied',
+        'schema_v13: applied',
       ],
     })
     expect(calls.some((c) => c.sql.includes('CREATE TABLE IF NOT EXISTS users'))).toBe(true)

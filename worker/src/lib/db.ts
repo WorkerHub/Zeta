@@ -44,6 +44,8 @@ export function tables(env: Pick<Env, 'TABLE_PREFIX'>) {
     livy_batches: `${p}livy_batches`,
     // waker 回调 executionId 幂等账本，added by schema_v12 (see lib/waker.ts).
     waker_executions: `${p}waker_executions`,
+    // Spark 作业 jar 本地上传登记，added by schema_v13 (see lib/jar-uploads.ts).
+    spark_jar_uploads: `${p}spark_jar_uploads`,
   }
 }
 
@@ -63,7 +65,7 @@ export function migrationsTable(env: Pick<Env, 'TABLE_PREFIX'>): string {
 
 // ── Existing-schema detection (anti-silent-switch guard) ─────────────────────────────────────
 
-// The unprefixed names of the 15 Zeta tables double as the family suffixes: any table named
+// The unprefixed names of the 17 Zeta tables double as the family suffixes: any table named
 // `<something>users`, `<something>settings` … belongs to the family, with `<something>_` as its
 // prefix (and a bare `users` means an unprefixed schema).
 // Sorted longest-first so a family name that is a suffix of another (e.g. `executions` inside
@@ -80,14 +82,14 @@ const MIN_FAMILY_TABLES = 9
 export interface ExistingTableFamily {
   // '' for an unprefixed schema, otherwise the prefix with its trailing '_' (e.g. 'ZETA_')
   prefix: string
-  // how many of the 14 family tables were found under that prefix
+  // how many of the 17 family tables were found under that prefix
   tableCount: number
 }
 
 // Scans sqlite_master for an initialised Zeta table family under any prefix. This is the eyes of
 // the anti-silent-switch guard: runSetup() refuses to initialise when it finds a family whose
 // prefix differs from the resolved one, instead of silently stranding the existing data under a
-// new set of tables. Only table NAMES are read, and only the 14 Zeta family names are ever
+// new set of tables. Only table NAMES are read, and only the 17 Zeta family names are ever
 // matched — other projects' tables (SL_*, eNotify_*, …) are neither counted nor interpreted.
 export async function detectExistingTableFamily(db: D1Database): Promise<ExistingTableFamily | null> {
   const rows = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>()

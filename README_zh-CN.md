@@ -88,6 +88,9 @@
 | `CLOUDFLARE_API_TOKEN` | 第一步中获取的 API Token —— 既用于 Wrangler 部署认证，也用于运行时列出并查询你在后台添加的 D1 数据库，因此需要 **D1 → Edit** 权限（账号级） |
 | `JWT_SECRET` | 任意 64 位随机字符串，例如 `openssl rand -hex 32` |
 | `SETUP_SECRET` | 任意随机字符串，例如 `openssl rand -hex 16` |
+| `R2_JAR_BUCKET` | Spark 作业 jar 上传的 R2 桶名（必填）。部署时注入 `wrangler.toml` 的 `[[r2_buckets]]` 与 `[vars] R2_JAR_BUCKET` —— 真实桶名不写进公开代码。 |
+| `R2_ACCESS_KEY_ID` | R2 API Token 的 Access Key ID（必填）—— 用于签发 S3 SigV4 预签名上传/下载 URL。 |
+| `R2_SECRET_ACCESS_KEY` | R2 API Token 的 Secret Access Key（必填）—— 用于签发 S3 SigV4 预签名上传/下载 URL。 |
 
 **Variables**（明文存储，用于非敏感 ID）：
 
@@ -100,11 +103,13 @@
 | `ALLOW_APP_DB_AS_TARGET` | *（可选，默认关闭——不设置或留空即为关）* 部署时注入 `wrangler.toml`。设为 `true` 后，允许把 Zeta 自身的应用库添加为查询目标——适用于多个项目共用一个 D1 的部署。其他任何取值都保持排除。开启后应用库带有护栏：有效权限封顶为 `write`（`DROP`/`TRUNCATE` 等删除类语句一律被拒，且无法对它授予 `write_drop`），应用内部表（`users`、`settings`、`notebooks`……即 `TABLE_PREFIX` 生效后的全部内部表，外加迁移账本表 `_<前缀>_schema_migrations`）只读——管理员也不例外；无法确定目标表的写语句一律拒绝。 |
 | `LIVY_JARS_DIR` | *（可选，默认 `/data/jars`）* 部署时注入 `wrangler.toml`——普通 Variable，**不是密钥**。用于把 Livy 提交时的裸文件名（无 `://` 协议、无前导 `/` 的 jar 名）解析到白名单目录后再转发给 Spark Livy。修改后需重新部署。 |
 
+> **R2 CORS：** Spark jar 的上传由浏览器直发 `*.r2.cloudflarestorage.com`，因此桶需配置 CORS 规则，允许应用 origin 及 `PUT`、`Content-Type`——否则浏览器会拦截直传。
+
 ---
 
 ### 第三步 — 在 Cloudflare 控制台配置 Worker 密钥和变量
 
-三个 Worker 密钥 `JWT_SECRET`、`SETUP_SECRET`、`CLOUDFLARE_API_TOKEN`（与部署认证用的是同一个 Token，因此需要 **D1 → Edit** 权限）会在部署时从你在第二步设置的 **GitHub Secrets** 注入（deploy 工作流通过 `wrangler deploy --secrets-file` 传入）——**不要在这里设置它们**。其余值属于敏感信息或与具体部署环境相关，**直接在 Cloudflare 控制台配置**，不经过 GitHub。其中 `APP_URL` 是 Cloudflare 控制台的 **Worker 变量（Text 类型）**，**不是 GitHub Secret**。
+Worker 密钥 `JWT_SECRET`、`SETUP_SECRET`、`CLOUDFLARE_API_TOKEN`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`（其中 API Token 与部署认证用的是同一个 Token，因此需要 **D1 → Edit** 权限）会在部署时从你在第二步设置的 **GitHub Secrets** 注入（deploy 工作流通过 `wrangler deploy --secrets-file` 传入）——**不要在这里设置它们**。其余值属于敏感信息或与具体部署环境相关，**直接在 Cloudflare 控制台配置**，不经过 GitHub。其中 `APP_URL` 是 Cloudflare 控制台的 **Worker 变量（Text 类型）**，**不是 GitHub Secret**。
 
 进入 **Workers & Pages → zeta → 设置 → 变量和密钥**：
 
@@ -125,7 +130,7 @@
 
 > 修改 `ALLOW_APP_DB_AS_TARGET` 或 `LIVY_JARS_DIR` 需要重新部署（推送到 `main` 或重跑部署工作流）：该值通过 `wrangler.toml` 的 `[vars]` 到达 Worker，不走 Dashboard。
 
-> `ENCRYPTION_KEY` 与上面这些 Dashboard 变量完全隔离于 GitHub（三个 CI 密钥放在 GitHub Secrets，见第二步）。`wrangler.toml` 中的 `keep_vars = true` 确保每次部署不会覆盖这些 Dashboard 值。
+> `ENCRYPTION_KEY` 与上面这些 Dashboard 变量完全隔离于 GitHub（CI 密钥放在 GitHub Secrets，见第二步）。`wrangler.toml` 中的 `keep_vars = true` 确保每次部署不会覆盖这些 Dashboard 值。
 
 > **升级警告：** 从未设置过 `TABLE_PREFIX` 的老部署，在三态改造前使用的是**无前缀**表名（如 `users`、`settings`）。升级后，未设置的前缀会解析为默认值 `zeta`，指向另一套表。升级前请显式设置 `TABLE_PREFIX` 以保留现有表——设为空字符串可保留旧的无前缀表——或依赖启动/setup 的防静默切换守卫（它会中止并报错，而不是静默切换前缀）。如果你共享 D1 数据库，请注意：Zeta 的迁移与守卫只对照 Zeta 自己的表族，绝不会触碰其他项目的表（`SL_*`、`eNotify_*`、`TP_*`、`YL_*`、`TEMP_*` 等）。
 
@@ -320,6 +325,9 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | `CLOUDFLARE_API_TOKEN` | Secret | Wrangler 部署认证 Token，同时用于运行时 D1 API 访问 — 列出并查询后台添加的 D1 数据库（需 `D1 → Edit` 权限） |
 | `JWT_SECRET` | Secret | 签发访问令牌和刷新令牌（HS256） |
 | `SETUP_SECRET` | Secret | 保护 `POST /api/setup` 初始化端点 |
+| `R2_JAR_BUCKET` | Secret | Spark 作业 jar 上传的 R2 桶名；部署时注入 `[[r2_buckets]]` 与 `[vars] R2_JAR_BUCKET`（不写进公开代码） |
+| `R2_ACCESS_KEY_ID` | Secret | R2 API Token 的 Access Key ID，用于 S3 SigV4 预签名 |
+| `R2_SECRET_ACCESS_KEY` | Secret | R2 API Token 的 Secret Access Key，用于 S3 SigV4 预签名 |
 | `CLOUDFLARE_ACCOUNT_ID` | Variable | Cloudflare 账号 ID |
 | `D1_DATABASE_NAME` | Variable | D1 数据库名称（例如 `zeta-db`） |
 | `D1_DATABASE_ID` | Variable | D1 数据库 ID |
