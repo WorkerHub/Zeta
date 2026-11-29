@@ -25,12 +25,26 @@ export function truncateLogTail(
   maxBytes: number = MAX_LOG_BYTES,
   maxLines: number = MAX_LOG_LINES
 ): { lines: string[]; truncated: boolean } {
+  if (lines.length === 0) return { lines: [], truncated: false }
+
   let kept = lines.slice(-maxLines)
+  const truncatedByLines = kept.length !== lines.length
+
   const encoder = new TextEncoder()
-  while (kept.length > 1 && encoder.encode(kept.join('\n')).byteLength > maxBytes) {
-    kept = kept.slice(1)
+  // Byte length of each kept line plus one separator byte per line (except the last): joining the
+  // whole kept body once per loop was O(n²) on near-cap logs. Compute per-line lengths once, then
+  // walk the prefix to find how many front lines to drop in a single O(n) pass.
+  const lineBytes = kept.map((line) => encoder.encode(line).byteLength)
+  let totalBytes = lineBytes.reduce((sum, n) => sum + n, 0) + (kept.length - 1)
+
+  let drop = 0
+  while (drop < kept.length - 1 && totalBytes > maxBytes) {
+    totalBytes -= lineBytes[drop]! + 1
+    drop += 1
   }
-  return { lines: kept, truncated: kept.length !== lines.length }
+
+  kept = kept.slice(drop)
+  return { lines: kept, truncated: truncatedByLines || drop > 0 }
 }
 
 // Clears archived log bodies older than the retention window, leaving every registration row and

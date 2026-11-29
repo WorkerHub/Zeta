@@ -1,11 +1,22 @@
 import { Hono } from 'hono'
-import type { Context } from 'hono'
 import { cors } from 'hono/cors'
 import { bodyLimit } from 'hono/body-limit'
 import type { Env, Variables } from './types'
 import { securityHeaders } from './middleware/security'
 import { resolveAppOrigin } from './lib/app-url'
 import { pruneArchivedLogs } from './lib/log-archive'
+import {
+  CALLBACK_HEADERS,
+  CALLBACK_PATH,
+  CALLBACK_PROTOCOL_VERSION,
+  WAKER_CLEANUP_JOB_NAME,
+  claimWakerExecution,
+  completeWakerExecution,
+  releaseWakerExecution,
+  verifyWakerSignature,
+  wakerGateState,
+  wakerSigningKey,
+} from './lib/waker'
 import auth from './routes/auth'
 import profile from './routes/profile'
 import databases from './routes/databases'
@@ -63,41 +74,122 @@ app.route('/api/setup', setup)
 app.route('/api/spark-ui', sparkUiApi)
 app.route('/api/spark-history', sparkHistoryApi)
 
-// ── Waker callback (periodic log-archive cleanup) ─────────────────────────────
+// ── Waker callback (periodic log-archive cleanup, frozen contract v2) ──────────
 
-// Verifies the waker service's HMAC-SHA256 signature over the raw request body. The signature is
-// the hex-encoded `x-waker-signature` header; the shared secret is WAKER_SIGNING_KEY (tech-scheme
-// §8: static periodic tasks carry only the signing key, never a project token).
-async function verifyWakerSignature(
-  c: Context<{ Bindings: Env; Variables: Variables }>,
-  key: string
-): Promise<boolean> {
-  const header = c.req.header('x-waker-signature')
-  if (!header || header.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(header)) return false
-  const signature = new Uint8Array(header.length / 2)
-  for (let i = 0; i < signature.length; i++) {
-    signature[i] = Number.parseInt(header.slice(i * 2, i * 2 + 2), 16)
+// Error body mirrors the waker platform's own shape: { ok:false, error:{code,message} }.
+const wakerErrorBody = (code: string, message: string) => ({ ok: false, error: { code, message } })
+
+// POST /_waker/execute — the platform's callback. Synchronous: await the cleanup to completion and
+// only then answer 2xx, so a failure is a 5xx the platform retries under the same executionId.
+// Fail-closed per contract: no signing key (or the reserved `false`) → 500 signing_key_missing.
+app.post(CALLBACK_PATH, async (c) => {
+  const rawBody = await c.req.text()
+
+  const timestamp = c.req.header(CALLBACK_HEADERS.timestamp) ?? ''
+  const executionId = c.req.header(CALLBACK_HEADERS.executionId) ?? ''
+  const jobId = c.req.header(CALLBACK_HEADERS.jobId) ?? ''
+  const signature = c.req.header(CALLBACK_HEADERS.signature) ?? ''
+
+  if (timestamp.length === 0 || executionId.length === 0 || jobId.length === 0 || signature.length === 0) {
+    return c.json(
+      wakerErrorBody(
+        'invalid_request',
+        '缺少签名头（X-Waker-Timestamp / X-Waker-Execution-Id / X-Waker-Job-Id / X-Waker-Signature）'
+      ),
+      400
+    )
   }
-  const raw = await c.req.raw.clone().arrayBuffer()
-  const cryptoKey = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(key),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['verify']
-  )
-  return crypto.subtle.verify('HMAC', cryptoKey, signature, raw)
-}
 
-// Fail-closed waker endpoint: without a configured signing key (or with the explicit 'false'
-// no-schedule switch) it answers 404, so a misconfigured waker can never trigger the cleanup; with
-// a key it runs only when the HMAC signature verifies.
-app.post('/api/waker/cleanup', async (c) => {
-  const key = c.env.WAKER_SIGNING_KEY
-  if (!key || key === 'false') return c.json({ error: 'Not found' }, 404)
-  if (!(await verifyWakerSignature(c, key))) return c.json({ error: 'Unauthorized' }, 401)
-  await pruneArchivedLogs(c.env)
-  return c.json({ ok: true })
+  const secret = wakerSigningKey(c.env)
+  if (secret === null) {
+    return c.json(wakerErrorBody('signing_key_missing', '服务端未配置 WAKER_SIGNING_KEY，无法验签'), 500)
+  }
+
+  const verification = await verifyWakerSignature({
+    secret,
+    signature,
+    timestamp,
+    executionId,
+    jobId,
+    body: rawBody,
+  })
+  if (!verification.ok) {
+    const stale = verification.reason === 'stale_timestamp'
+    return c.json(
+      wakerErrorBody(
+        stale ? 'stale_timestamp' : 'invalid_signature',
+        stale ? '请求时间戳超出允许窗口（可能是重放）' : `签名校验失败（${verification.reason}）`
+      ),
+      401
+    )
+  }
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(rawBody)
+  } catch {
+    return c.json(wakerErrorBody('invalid_request', '请求体不是合法 JSON'), 400)
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return c.json(wakerErrorBody('invalid_request', '请求体必须是 JSON 对象'), 400)
+  }
+  const body = parsed as {
+    protocolVersion?: unknown
+    executionId?: unknown
+    jobId?: unknown
+    jobName?: unknown
+    scheduledFor?: unknown
+  }
+  if (body.protocolVersion !== CALLBACK_PROTOCOL_VERSION) {
+    return c.json(
+      wakerErrorBody(
+        'unsupported_protocol',
+        `不支持的协议版本：${String(body.protocolVersion)}（期望 ${CALLBACK_PROTOCOL_VERSION}）`
+      ),
+      400
+    )
+  }
+  if (
+    typeof body.executionId !== 'string' ||
+    body.executionId.length === 0 ||
+    typeof body.jobId !== 'string' ||
+    body.jobId.length === 0 ||
+    typeof body.jobName !== 'string' ||
+    body.jobName.length === 0 ||
+    typeof body.scheduledFor !== 'number'
+  ) {
+    return c.json(wakerErrorBody('invalid_request', '请求体缺少 executionId / jobId / jobName / scheduledFor'), 400)
+  }
+  if (body.executionId !== executionId || body.jobId !== jobId) {
+    return c.json(wakerErrorBody('invalid_request', '请求体 id 与签名头不一致'), 400)
+  }
+  if (body.jobName !== WAKER_CLEANUP_JOB_NAME) {
+    return c.json(
+      wakerErrorBody('unknown_job', `未声明的任务名：${body.jobName}（期望 ${WAKER_CLEANUP_JOB_NAME}）`),
+      404
+    )
+  }
+
+  const claim = await claimWakerExecution(c.env, {
+    executionId: body.executionId,
+    jobId: body.jobId,
+    jobName: body.jobName,
+    scheduledFor: body.scheduledFor,
+  })
+  if (!claim.claimed) {
+    return c.json({ ...(claim.existing?.response ?? {}), ok: true, duplicate: true })
+  }
+
+  try {
+    await pruneArchivedLogs(c.env)
+    const response = { ok: true }
+    await completeWakerExecution(c.env, body.executionId, response)
+    return c.json(response)
+  } catch (error) {
+    await releaseWakerExecution(c.env, body.executionId)
+    console.error('waker cleanup failed:', error instanceof Error ? error.message : String(error))
+    return c.json(wakerErrorBody('job_failed', '任务执行失败，平台将按策略重试'), 500)
+  }
 })
 
 // ── Health check ──────────────────────────────────────────────────────────────
@@ -121,12 +213,11 @@ app.all('*', async (c) => {
   return new Response(res.body, res) // copy so security headers can be added
 })
 
-// Periodic log-archive cleanup (tech-scheme §8 three-state). Unset/empty WAKER_SIGNING_KEY →
-// official Cron Trigger runs this handler; 'false' → no scheduling; a truthy key → the waker
-// service owns scheduling and the HTTP callback (POST /api/waker/cleanup) does the work, so the
-// native handler yields.
+// Periodic log-archive cleanup (tech-scheme §8 three-state). Only the unconfigured state runs here
+// (official Cron Trigger); 'false' skips, and a configured signing key yields to the waker callback
+// (POST /_waker/execute).
 export async function scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
-  if (env.WAKER_SIGNING_KEY === 'false' || env.WAKER_SIGNING_KEY) return
+  if (wakerGateState(env) !== 'unconfigured') return
   await pruneArchivedLogs(env)
 }
 

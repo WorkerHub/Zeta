@@ -43,6 +43,7 @@ describe('getMigrations', () => {
       'schema_v9',
       'schema_v10',
       'schema_v11',
+      'schema_v12',
     ])
     expect(migrations[0]!.sql).not.toMatch(/PRAGMA/)
     expect(migrations[0]!.sql).not.toMatch(/\bALTER TABLE\b/)
@@ -155,6 +156,18 @@ describe('getMigrations', () => {
         'ALTER TABLE livy_batches ADD COLUMN log_truncated INTEGER NOT NULL DEFAULT 0',
         'ALTER TABLE livy_batches ADD COLUMN log_archived_at INTEGER',
       ].join(';\n')
+    )
+  })
+
+  it('creates the waker execution ledger, prefix-aware and idempotent', () => {
+    const sql = getMigrations(env('ZETA')).find((m) => m.name === 'schema_v12')!.sql
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS ZETA_waker_executions (')
+    expect(sql).toContain('execution_id TEXT PRIMARY KEY')
+    // Additive only: nothing is dropped, renamed or rewritten
+    expect(sql).not.toMatch(/\b(DROP|RENAME)\b/i)
+    expect(sql).not.toMatch(/UPDATE |DELETE /i)
+    expect(getMigrations(env('')).find((m) => m.name === 'schema_v12')!.sql).toContain(
+      'CREATE TABLE IF NOT EXISTS waker_executions ('
     )
   })
 })

@@ -337,7 +337,7 @@ async function refreshBatchStatus(c: Ctx, target: ResolvedLivyTarget, row: InFli
   }
   if (state !== null) {
     await writeStatusIfActive(c, row.id, state)
-    if (isArchivableTerminalState(state)) await archiveDriverLog(c, target, row.id, row.batch_id)
+    if (isArchivableTerminalState(state)) c.executionCtx.waitUntil(archiveDriverLog(c, target, row.id, row.batch_id))
   }
   return state
 }
@@ -356,7 +356,7 @@ async function settleBatchStatus(
     const d = res.data as Record<string, unknown>
     if (typeof d.state === 'string') {
       await writeStatusIfActive(c, rowId, d.state)
-      if (isArchivableTerminalState(d.state)) await archiveDriverLog(c, target, rowId, batchId)
+      if (isArchivableTerminalState(d.state)) c.executionCtx.waitUntil(archiveDriverLog(c, target, rowId, batchId))
       return d.state
     }
     return 'unknown'
@@ -371,7 +371,8 @@ async function settleBatchStatus(
 // the registry. Idempotent: a row that already has log_body is left alone, and the UPDATE's
 // `log_body IS NULL` guard keeps a concurrent archiver from overwriting it. Best-effort by design —
 // a flaky or purged Livy only logs and leaves the row unarchived for a later terminal refresh to
-// retry, never failing the request that settled the status.
+// retry, never failing the request that settled the status. Call sites run it via
+// `c.executionCtx.waitUntil(...)`, so the settle/response path is never blocked on Livy.
 async function archiveDriverLog(c: Ctx, target: ResolvedLivyTarget, rowId: string, batchId: number): Promise<void> {
   const T = tables(c.env)
   try {
@@ -596,7 +597,7 @@ livy.get('/:id/livy/batches', async (c) => {
       // branch above does not re-query Livy for state, so this is the only place a batch whose
       // archive failed on first sight gets another chance.
       if (isArchivableTerminalState(row.status) && row.log_body == null) {
-        await archiveDriverLog(c, target, row.id, row.batch_id)
+        c.executionCtx.waitUntil(archiveDriverLog(c, target, row.id, row.batch_id))
       }
       return {
         id: row.id,
@@ -641,7 +642,8 @@ livy.get('/:id/livy/batches/:batchId', async (c) => {
     const d = res.data as Record<string, unknown>
     if (typeof d.state === 'string') {
       await writeStatusIfActive(c, batchRow.id, d.state)
-      if (isArchivableTerminalState(d.state)) await archiveDriverLog(c, target, batchRow.id, batchIdNum)
+      if (isArchivableTerminalState(d.state))
+        c.executionCtx.waitUntil(archiveDriverLog(c, target, batchRow.id, batchIdNum))
     }
     // The Livy batch detail's own appId is untrustworthy in client mode; surface the registry value.
     return c.json({ ...d, appId: batchRow.app_id ?? null }, res.status as 200)
@@ -738,7 +740,7 @@ livy.delete('/:id/livy/batches/:batchId', async (c) => {
     return c.json(kill.data, 502)
   }
   await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET status = 'killed' WHERE id = ?1`).bind(batchRow.id).run()
-  await archiveDriverLog(c, target, batchRow.id, batchIdNum)
+  c.executionCtx.waitUntil(archiveDriverLog(c, target, batchRow.id, batchIdNum))
 
   return c.json({ status: 'killed' })
 })

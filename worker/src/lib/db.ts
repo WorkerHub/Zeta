@@ -42,6 +42,8 @@ export function tables(env: Pick<Env, 'TABLE_PREFIX'>) {
     spark_instance_configs: `${p}spark_instance_configs`,
     // Livy batch job submissions, added by schema_v8.
     livy_batches: `${p}livy_batches`,
+    // waker 回调 executionId 幂等账本，added by schema_v12 (see lib/waker.ts).
+    waker_executions: `${p}waker_executions`,
   }
 }
 
@@ -64,7 +66,10 @@ export function migrationsTable(env: Pick<Env, 'TABLE_PREFIX'>): string {
 // The unprefixed names of the 15 Zeta tables double as the family suffixes: any table named
 // `<something>users`, `<something>settings` … belongs to the family, with `<something>_` as its
 // prefix (and a bare `users` means an unprefixed schema).
-const FAMILY_TABLES = Object.values(tables({ TABLE_PREFIX: '' }))
+// Sorted longest-first so a family name that is a suffix of another (e.g. `executions` inside
+// `waker_executions`) is matched by its exact name before the shorter suffix, keeping the prefix
+// detection unambiguous.
+const FAMILY_TABLES = Object.values(tables({ TABLE_PREFIX: '' })).sort((a, b) => b.length - a.length)
 
 // The oldest complete Zeta schema (migrations/0001) already created 9 of the 11 tables, so 9
 // hits under one prefix means “an initialised Zeta schema lives here”. A foreign project sharing

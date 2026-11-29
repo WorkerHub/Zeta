@@ -154,6 +154,15 @@ describe('CRON_SCHEDULE / WAKER_SIGNING_KEY materialization', () => {
     expect(toml).toContain('crons = []')
   })
 
+  it('treats a placeholder signing key as unconfigured (official Cron)', () => {
+    const { toml } = patchWrangler(template, {
+      ...base,
+      CRON_SCHEDULE: '0 0 * * *',
+      WAKER_SIGNING_KEY: 'WAKER_SIGNING_KEY_PLACEHOLDER',
+    })
+    expect(toml).toContain('crons = ["0 0 * * *"]')
+  })
+
   it('keeps crons empty when a signing key is set (waker owns scheduling)', () => {
     const { toml } = patchWrangler(template, { ...base, CRON_SCHEDULE: '0 0 * * *', WAKER_SIGNING_KEY: 'secret' })
     expect(toml).toContain('crons = []')

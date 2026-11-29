@@ -38,10 +38,20 @@ export const tomlString = (value) => JSON.stringify(value)
 //   * signing key truthy      → waker owns scheduling, crons stays [].
 const CRON_LINE_RE = /^(\s*)crons\s*=\s*\[\s*\]\s*$/m
 
+// Mirrors lib/waker.ts normalizeKey(): non-string / trim-empty / `*_PLACEHOLDER` → null
+// (unconfigured). The reserved value `false` is kept verbatim and treated as "disabled".
+function normalizeWakerSigningKey(raw) {
+  if (typeof raw !== 'string') return null
+  const key = raw.trim()
+  if (key.length === 0) return null
+  if (key.endsWith('_PLACEHOLDER')) return null
+  return key
+}
+
 export function materializeCrons(toml, env) {
   const schedule = (env.CRON_SCHEDULE ?? '').trim()
-  const signingKey = (env.WAKER_SIGNING_KEY ?? '').trim()
-  const useOfficialCron = !signingKey && schedule !== ''
+  const signingKey = normalizeWakerSigningKey(env.WAKER_SIGNING_KEY)
+  const useOfficialCron = signingKey === null && schedule !== ''
   const entries = useOfficialCron
     ? schedule
         .split(',')
