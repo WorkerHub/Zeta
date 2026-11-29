@@ -16,12 +16,16 @@ const PLACEHOLDERS = [
 ]
 
 // Optional placeholders never fail the build: an unset or blank GitHub repo Variable is
-// injected as the fail-closed default instead. `ALLOW_APP_DB_AS_TARGET` is read-only and off
-// by default, so a deployment that never configures it must still deploy — with the switch
-// clearly off rather than an error. Only trim happens here; the case-insensitive `true` parse
-// belongs to the runtime helper (`appDbTargetAllowed` in src/lib/d1-http.ts), so any other
-// value is injected verbatim and stays off at runtime.
-const OPTIONAL_PLACEHOLDERS = [['ALLOW_APP_DB_AS_TARGET_PLACEHOLDER', 'ALLOW_APP_DB_AS_TARGET', 'false']]
+// injected as its default instead. `ALLOW_APP_DB_AS_TARGET` is read-only and off by default, so
+// a deployment that never configures it must still deploy — with the switch clearly off rather
+// than an error; its case-insensitive `true` parse belongs to the runtime helper
+// (`appDbTargetAllowed` in src/lib/d1-http.ts), so any other value is injected verbatim and
+// stays off at runtime. `LIVY_JARS_DIR` defaults to `/data/jars` and is consumed verbatim by
+// `livy.ts`; it is a plain var, not a secret.
+const OPTIONAL_PLACEHOLDERS = [
+  ['ALLOW_APP_DB_AS_TARGET_PLACEHOLDER', 'ALLOW_APP_DB_AS_TARGET', 'false'],
+  ['LIVY_JARS_DIR_PLACEHOLDER', 'LIVY_JARS_DIR', '/data/jars'],
+]
 
 // JSON string escapes (\" \\ \n \uXXXX ...) are all valid in TOML basic strings.
 export const tomlString = (value) => JSON.stringify(value)

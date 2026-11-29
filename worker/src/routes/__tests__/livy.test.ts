@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getMigrations } from '../../lib/migrations'
 import { sealSecret } from '../../lib/secrets'
 import type { Env } from '../../types'
-import { extractAppIdFromDriverLog } from '../livy'
+import { DEFAULT_LIVY_JARS_DIR, extractAppIdFromDriverLog, livyJarsDir, resolveSparkFile } from '../livy'
 import { bearer, callWorker, fakeEnv, postJson } from './fakes'
 import { sqliteD1 } from './sqlite-d1'
 
@@ -263,6 +263,54 @@ describe('Livy Batches API', () => {
       class_name: 'org.example.Analytics',
       status: 'starting',
     })
+  })
+
+  it('POST /batches resolves a bare filename under the whitelist jars directory before submit', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    mockFetchHandler = (url) => {
+      if (url === `${LIVY_URL}/batches`) {
+        return new Response(JSON.stringify({ id: 43, state: 'starting' }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+
+    const res = await callWorker(
+      env,
+      `/api/databases/${sparkDbId}/livy/batches`,
+      postJson({ file: 'spark-examples_2.12-3.5.3.jar' }, { headers: await bearer(env, 'u1', 'member') })
+    )
+    expect(res.status).toBe(201)
+    expect(await res.json()).toMatchObject({
+      batch_id: 43,
+      file: `${DEFAULT_LIVY_JARS_DIR}/spark-examples_2.12-3.5.3.jar`,
+    })
+
+    expect(capturedCalls[capturedCalls.length - 1]!.body).toMatchObject({
+      file: `${DEFAULT_LIVY_JARS_DIR}/spark-examples_2.12-3.5.3.jar`,
+    })
+    expect(await env.DB.prepare('SELECT file FROM livy_batches WHERE batch_id = 43').first<{ file: string }>()).toEqual(
+      { file: `${DEFAULT_LIVY_JARS_DIR}/spark-examples_2.12-3.5.3.jar` }
+    )
+  })
+
+  it('POST /batches rejects a bare filename that tries to escape the whitelist directory', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    const headers = await bearer(env, 'u1', 'member')
+
+    for (const badFile of ['../secret.jar', 'a/../../etc/passwd', '..']) {
+      const res = await callWorker(
+        env,
+        `/api/databases/${sparkDbId}/livy/batches`,
+        postJson({ file: badFile }, { headers })
+      )
+      expect(res.status).toBe(400)
+      expect(((await res.json()) as { error: string }).error).toContain('path traversal')
+    }
+
+    expect(capturedCalls).toHaveLength(0)
   })
 
   it('POST /batches coerces a string args value into a single-element array', async () => {
@@ -1201,5 +1249,48 @@ describe('extractAppIdFromDriverLog', () => {
         'StandaloneSchedulerBackend:   Connected to Spark cluster with app ID app-abc-123 "extra"',
       ])
     ).toBe('app-abc-123')
+  })
+})
+
+describe('resolveSparkFile / livyJarsDir', () => {
+  it('resolves a bare filename under the whitelist directory', () => {
+    expect(resolveSparkFile('spark-examples_2.12-3.5.3.jar', '/data/jars')).toEqual({
+      ok: true,
+      file: '/data/jars/spark-examples_2.12-3.5.3.jar',
+    })
+    expect(resolveSparkFile('  app.jar  ', '/data/jars')).toEqual({ ok: true, file: '/data/jars/app.jar' })
+  })
+
+  it('canonicalises a single slash between the directory and the filename', () => {
+    expect(resolveSparkFile('app.jar', '/data/jars/')).toEqual({ ok: true, file: '/data/jars/app.jar' })
+    expect(resolveSparkFile('app.jar', '/')).toEqual({ ok: true, file: '/app.jar' })
+  })
+
+  it('passes through URLs and absolute paths unchanged', () => {
+    expect(resolveSparkFile('hdfs:///apps/app.jar', '/data/jars')).toEqual({
+      ok: true,
+      file: 'hdfs:///apps/app.jar',
+    })
+    expect(resolveSparkFile('s3a://bucket/key.jar', '/data/jars')).toEqual({
+      ok: true,
+      file: 's3a://bucket/key.jar',
+    })
+    expect(resolveSparkFile('/opt/jars/app.jar', '/data/jars')).toEqual({
+      ok: true,
+      file: '/opt/jars/app.jar',
+    })
+  })
+
+  it('rejects path traversal in a bare filename', () => {
+    expect(resolveSparkFile('../secret.jar', '/data/jars').ok).toBe(false)
+    expect(resolveSparkFile('a/../../secret.jar', '/data/jars').ok).toBe(false)
+    expect(resolveSparkFile('..', '/data/jars').ok).toBe(false)
+  })
+
+  it('defaults the whitelist directory to /data/jars when the var is unset or blank', () => {
+    expect(livyJarsDir({} as Env)).toBe(DEFAULT_LIVY_JARS_DIR)
+    expect(livyJarsDir({ LIVY_JARS_DIR: '' } as Env)).toBe(DEFAULT_LIVY_JARS_DIR)
+    expect(livyJarsDir({ LIVY_JARS_DIR: '   ' } as Env)).toBe(DEFAULT_LIVY_JARS_DIR)
+    expect(livyJarsDir({ LIVY_JARS_DIR: '/team/jars' } as Env)).toBe('/team/jars')
   })
 })

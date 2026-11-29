@@ -30,6 +30,36 @@ export const FIXED_LIVY_CONF = {
   'spark.hadoop.hive.metastore.schema.verification': 'false',
 }
 
+// Team-level whitelist directory for Spark Livy submits. A `file` entered in "filename" mode
+// (a bare jar name such as `spark-examples_2.12-3.5.3.jar`) is resolved under this directory
+// before the payload is forwarded to Livy. Configurable via the optional LIVY_JARS_DIR var,
+// which patch-wrangler injects from the GitHub repo Variable of the same name; the fallback is
+// the Livy-side default the platform agrees on.
+export const DEFAULT_LIVY_JARS_DIR = '/data/jars'
+
+export function livyJarsDir(env: Env): string {
+  const dir = env.LIVY_JARS_DIR?.trim()
+  return dir || DEFAULT_LIVY_JARS_DIR
+}
+
+// Resolves a Livy submit `file`:
+//   - a URL (any `://` scheme) and an absolute path (leading `/`) pass through unchanged;
+//   - a bare filename is resolved under the whitelist jars directory, canonicalised to a single
+//     `/` between the directory and the name;
+//   - a bare filename whose path segments contain `..` is rejected so it can never escape the
+//     whitelist directory.
+export function resolveSparkFile(file: string, dir: string): { ok: true; file: string } | { ok: false; error: string } {
+  const trimmed = file.trim()
+  if (trimmed.includes('://') || trimmed.startsWith('/')) {
+    return { ok: true, file: trimmed }
+  }
+  if (trimmed.split('/').includes('..')) {
+    return { ok: false, error: 'file must not contain path traversal (..)' }
+  }
+  const base = dir.trim().replace(/\/+$/, '')
+  return { ok: true, file: base ? `${base}/${trimmed}` : `/${trimmed}` }
+}
+
 // Keys the platform owns. A user-supplied conf entry that collides with any of these rejects the
 // whole submission and names the offending key — we never silently override platform config.
 const RESERVED_CONF_KEYS = new Set([
@@ -310,6 +340,10 @@ livy.post('/:id/livy/batches', async (c) => {
   if (!body || typeof body.file !== 'string' || !body.file.trim()) {
     return c.json({ error: 'file is required' }, 400)
   }
+  const file = resolveSparkFile(body.file.trim(), livyJarsDir(c.env))
+  if (!file.ok) {
+    return c.json({ error: file.error }, 400)
+  }
 
   // Dependency arrays: optional string[] passed through to Livy under their original field names.
   const dependencyArrays: Record<string, string[]> = {}
@@ -358,7 +392,7 @@ livy.post('/:id/livy/batches', async (c) => {
   }
 
   const livyPayload: Record<string, unknown> = {
-    file: body.file.trim(),
+    file: file.file,
     conf: { ...FIXED_LIVY_CONF, 'spark.cores.max': '2', ...userConf },
     driverMemory: driverMemoryRaw,
     executorMemory: executorMemoryRaw,
@@ -406,7 +440,7 @@ livy.post('/:id/livy/batches', async (c) => {
       `INSERT INTO ${T.livy_batches} (id, database_id, batch_id, user_id, file, class_name, created_at, status)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'starting')`
     )
-      .bind(recordId, target.databaseId, batchId, c.get('userId'), body.file.trim(), className, ts)
+      .bind(recordId, target.databaseId, batchId, c.get('userId'), file.file, className, ts)
       .run()
   } catch (err) {
     // The partial unique index admits at most one non-terminal row per database. A concurrent
@@ -427,7 +461,7 @@ livy.post('/:id/livy/batches', async (c) => {
       // The Livy batch state's appId is null in client mode, so it is never trusted here; the
       // application id is parsed from the driver log later and surfaced from the registry instead.
       appId: null,
-      file: body.file.trim(),
+      file: file.file,
       class_name: className,
       created_at: ts,
     },

@@ -49,6 +49,7 @@ jobs:
           D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
           KV_NAMESPACE_ID: ${{ secrets.KV_NAMESPACE_ID }}
           ALLOW_APP_DB_AS_TARGET: ${{ vars.ALLOW_APP_DB_AS_TARGET }}
+          LIVY_JARS_DIR: ${{ vars.LIVY_JARS_DIR }}
         run: node scripts/patch-wrangler.mjs wrangler.toml
 
       - name: Write secrets file
