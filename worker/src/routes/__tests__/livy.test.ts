@@ -245,6 +245,7 @@ describe('Livy Batches API', () => {
       args: ['--date', '2026-11-28'],
       conf: {
         'spark.hadoop.hive.metastore.schema.verification': 'false',
+        'spark.cores.max': '2',
       },
     })
 
@@ -257,6 +258,7 @@ describe('Livy Batches API', () => {
       user_id: 'u1',
       file: 'hdfs:///apps/analytics.jar',
       class_name: 'org.example.Analytics',
+      status: 'starting',
     })
   })
 
@@ -311,9 +313,9 @@ describe('Livy Batches API', () => {
     const { env, sparkDbId } = await createTestEnv()
     // Seed 2 batches for u1
     await env.DB.prepare(`
-      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at)
-      VALUES ('b1', ?1, 101, 'u1', 'hdfs:///app1.jar', 'App1', 100),
-             ('b2', ?1, 102, 'u1', 'hdfs:///app2.jar', NULL, 200)
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status)
+      VALUES ('b1', ?1, 101, 'u1', 'hdfs:///app1.jar', 'App1', 100, 'running'),
+             ('b2', ?1, 102, 'u1', 'hdfs:///app2.jar', NULL, 200, 'success')
     `)
       .bind(sparkDbId)
       .run()
@@ -353,6 +355,18 @@ describe('Livy Batches API', () => {
       file: 'hdfs:///app1.jar',
       state: 'unknown',
       appId: null,
+    })
+
+    // The registry status was kept fresh so the single-flight gate can trust it.
+    expect(
+      await env.DB.prepare('SELECT status FROM livy_batches WHERE batch_id = 101').first<{ status: string }>()
+    ).toEqual({
+      status: 'unknown',
+    })
+    expect(
+      await env.DB.prepare('SELECT status FROM livy_batches WHERE batch_id = 102').first<{ status: string }>()
+    ).toEqual({
+      status: 'success',
     })
   })
 
@@ -403,6 +417,13 @@ describe('Livy Batches API', () => {
     })
     expect(logRes.status).toBe(200)
     expect(await logRes.json()).toMatchObject({ id: 42, from: 10, log: ['line 10', 'line 11'] })
+
+    // The detail read refreshed the registry status to the live state.
+    expect(
+      await env.DB.prepare('SELECT status FROM livy_batches WHERE id = ?1').bind('b42').first<{ status: string }>()
+    ).toEqual({
+      status: 'running',
+    })
   })
 
   it('GET /batches/:batchId returns 404 when Livy no longer knows the batch', async () => {
@@ -422,6 +443,13 @@ describe('Livy Batches API', () => {
     })
     expect(res.status).toBe(404)
     expect(((await res.json()) as { error: string }).error).toBe('Batch not found')
+
+    // A 404 from Livy is authoritative: the slot is freed by settling the row to 'unknown'.
+    expect(
+      await env.DB.prepare('SELECT status FROM livy_batches WHERE id = ?1').bind('b42').first<{ status: string }>()
+    ).toEqual({
+      status: 'unknown',
+    })
   })
 
   it('enforces batch ownership on GET /batches/:batchId and GET /batches/:batchId/log (S1 IDOR defense)', async () => {
@@ -491,6 +519,256 @@ describe('Livy Batches API', () => {
       expect(logRes.status).toBe(404)
       expect(((await logRes.json()) as { error: string }).error).toBe('Batch not found')
     }
+    expect(capturedCalls).toHaveLength(0)
+  })
+})
+
+describe('Livy single-flight gate', () => {
+  it('rejects a submit with 409 when a non-terminal job is still running for the database', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    await env.DB.prepare(`
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status)
+      VALUES ('b1', ?1, 101, 'u1', 'hdfs:///running.jar', NULL, 100, 'starting')
+    `)
+      .bind(sparkDbId)
+      .run()
+
+    mockFetchHandler = (url) => {
+      if (url === `${LIVY_URL}/batches/101`) {
+        return new Response(JSON.stringify({ id: 101, state: 'running' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+
+    const res = await callWorker(
+      env,
+      `/api/databases/${sparkDbId}/livy/batches`,
+      postJson({ file: 'hdfs:///new.jar' }, { headers: await bearer(env, 'u1', 'member') })
+    )
+    expect(res.status).toBe(409)
+    expect(((await res.json()) as { error: string }).error).toContain('already running')
+
+    // The friendly check refused before any new Livy submission was attempted.
+    expect(capturedCalls.some((c) => c.url === `${LIVY_URL}/batches` && c.method === 'POST')).toBe(false)
+  })
+
+  it('refreshes a stale in-flight registration from Livy and admits a submit once terminal', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    await env.DB.prepare(`
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status)
+      VALUES ('b1', ?1, 101, 'u1', 'hdfs:///old.jar', NULL, 100, 'starting')
+    `)
+      .bind(sparkDbId)
+      .run()
+
+    mockFetchHandler = (url) => {
+      if (url === `${LIVY_URL}/batches/101`) {
+        return new Response(JSON.stringify({ id: 101, state: 'success' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (url === `${LIVY_URL}/batches`) {
+        return new Response(JSON.stringify({ id: 102, state: 'starting' }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+
+    const res = await callWorker(
+      env,
+      `/api/databases/${sparkDbId}/livy/batches`,
+      postJson({ file: 'hdfs:///new.jar' }, { headers: await bearer(env, 'u1', 'member') })
+    )
+    expect(res.status).toBe(201)
+
+    // The stale row was settled to terminal before the new submission was accepted.
+    expect(
+      await env.DB.prepare('SELECT status FROM livy_batches WHERE batch_id = 101').first<{ status: string }>()
+    ).toEqual({
+      status: 'success',
+    })
+  })
+
+  it('lets only one of two concurrent submissions register (the partial unique index is the gate)', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    let submitted = 0
+    mockFetchHandler = (url, init) => {
+      if (url === `${LIVY_URL}/batches`) {
+        submitted += 1
+        return new Response(JSON.stringify({ id: submitted, state: 'starting' }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (/\/batches\/\d+$/.test(url) && init?.method !== 'DELETE') {
+        return new Response(JSON.stringify({ id: 1, state: 'running' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+
+    const headers = await bearer(env, 'u1', 'member')
+    const [r1, r2] = await Promise.all([
+      callWorker(env, `/api/databases/${sparkDbId}/livy/batches`, postJson({ file: 'hdfs:///a.jar' }, { headers })),
+      callWorker(env, `/api/databases/${sparkDbId}/livy/batches`, postJson({ file: 'hdfs:///b.jar' }, { headers })),
+    ])
+
+    expect([r1.status, r2.status].sort()).toEqual([201, 409])
+    const rows = await env.DB.prepare('SELECT COUNT(*) AS n FROM livy_batches').all<{ n: number }>()
+    expect(rows.results[0]!.n).toBe(1)
+  })
+})
+
+describe('Livy batch termination', () => {
+  it('terminates an owned job, forwards the DELETE, and settles the registry to killed', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    await env.DB.prepare(`
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status)
+      VALUES ('b42', ?1, 42, 'u1', 'hdfs:///app.jar', NULL, 100, 'running')
+    `)
+      .bind(sparkDbId)
+      .run()
+
+    mockFetchHandler = (url, init) => {
+      if (url === `${LIVY_URL}/batches/42` && init?.method === 'DELETE') {
+        return new Response(JSON.stringify({ msg: 'deleted' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+
+    const res = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches/42`, {
+      method: 'DELETE',
+      headers: await bearer(env, 'u1', 'member'),
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ status: 'killed' })
+
+    const forwarded = capturedCalls.find((c) => c.url === `${LIVY_URL}/batches/42` && c.method === 'DELETE')
+    expect(forwarded).toBeDefined()
+
+    expect(
+      await env.DB.prepare('SELECT status FROM livy_batches WHERE id = ?1').bind('b42').first<{ status: string }>()
+    ).toEqual({
+      status: 'killed',
+    })
+  })
+
+  it('settles the registry to killed even when Livy no longer knows the batch (idempotent release)', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    await env.DB.prepare(`
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status)
+      VALUES ('b42', ?1, 42, 'u1', 'hdfs:///stuck.jar', NULL, 100, 'running')
+    `)
+      .bind(sparkDbId)
+      .run()
+
+    mockFetchHandler = (url, init) => {
+      if (url === `${LIVY_URL}/batches/42` && init?.method === 'DELETE') {
+        return new Response('Batch 42 not found', { status: 404, headers: { 'Content-Type': 'text/plain' } })
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+
+    const res = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches/42`, {
+      method: 'DELETE',
+      headers: await bearer(env, 'u1', 'member'),
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ status: 'killed' })
+    expect(
+      await env.DB.prepare('SELECT status FROM livy_batches WHERE id = ?1').bind('b42').first<{ status: string }>()
+    ).toEqual({
+      status: 'killed',
+    })
+  })
+
+  it('allows an admin to terminate another user’s job, but rejects a non-owner non-admin with 403', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    await env.DB.prepare(`
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status)
+      VALUES ('b42', ?1, 42, 'u1', 'hdfs:///app.jar', NULL, 100, 'running')
+    `)
+      .bind(sparkDbId)
+      .run()
+    await env.DB.prepare(`
+      INSERT INTO user_database_permissions (id, user_id, database_id, permission, granted_at)
+      VALUES ('perm-u2', 'u2', ?1, 'write', 0)
+    `)
+      .bind(sparkDbId)
+      .run()
+
+    mockFetchHandler = (url, init) => {
+      if (url === `${LIVY_URL}/batches/42` && init?.method === 'DELETE') {
+        return new Response(JSON.stringify({ msg: 'deleted' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+
+    const nonOwner = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches/42`, {
+      method: 'DELETE',
+      headers: await bearer(env, 'u2', 'member'),
+    })
+    expect(nonOwner.status).toBe(403)
+    expect(await nonOwner.json()).toEqual({ error: 'Access denied' })
+
+    const admin = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches/42`, {
+      method: 'DELETE',
+      headers: await bearer(env, 'a1', 'admin'),
+    })
+    expect(admin.status).toBe(200)
+    expect(await admin.json()).toEqual({ status: 'killed' })
+  })
+
+  it('rejects a read-only user with 403 (termination is write-class)', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    await env.DB.prepare(`
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status)
+      VALUES ('b42', ?1, 42, 'u1', 'hdfs:///app.jar', NULL, 100, 'running')
+    `)
+      .bind(sparkDbId)
+      .run()
+
+    const res = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches/42`, {
+      method: 'DELETE',
+      headers: await bearer(env, 'u3', 'member'),
+    })
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual({ error: 'Access denied' })
+  })
+
+  it('rejects invalid or unknown batch ids with 404 without forwarding', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    const headers = await bearer(env, 'u1', 'member')
+
+    for (const invalidId of ['42abc', 'not-an-int', '3.14', ' ']) {
+      const res = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches/${encodeURIComponent(invalidId)}`, {
+        method: 'DELETE',
+        headers,
+      })
+      expect(res.status).toBe(404)
+      expect(((await res.json()) as { error: string }).error).toBe('Batch not found')
+    }
+
+    const missing = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches/999`, {
+      method: 'DELETE',
+      headers,
+    })
+    expect(missing.status).toBe(404)
+    expect(((await missing.json()) as { error: string }).error).toBe('Batch not found')
     expect(capturedCalls).toHaveLength(0)
   })
 })

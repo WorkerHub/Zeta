@@ -163,4 +163,7 @@ export interface LivyBatchRow {
   file: string
   class_name: string | null
   created_at: number
+  // Durable copy of the Livy batch state, kept fresh by the list/detail endpoints so the
+  // single-flight partial unique index can admit or reject a submit (schema_v9).
+  status: string
 }

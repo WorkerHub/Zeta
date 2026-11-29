@@ -40,6 +40,7 @@ describe('getMigrations', () => {
       'schema_v6',
       'schema_v7',
       'schema_v8',
+      'schema_v9',
     ])
     expect(migrations[0]!.sql).not.toMatch(/PRAGMA/)
     expect(migrations[0]!.sql).not.toMatch(/\bALTER TABLE\b/)
@@ -467,6 +468,7 @@ describe('schema_v8 (Livy batch job registrations)', () => {
       'file',
       'class_name',
       'created_at',
+      'status',
     ])
 
     const indexes = (
@@ -476,6 +478,7 @@ describe('schema_v8 (Livy batch job registrations)', () => {
     ).map((r) => r.name)
     expect(indexes).toContain('idx_livy_batches_user_db')
     expect(indexes).toContain('idx_livy_batches_created')
+    expect(indexes).toContain('idx_livy_batches_active')
 
     // Seed prerequisite rows
     sqlite.exec(`
@@ -495,11 +498,55 @@ describe('schema_v8 (Livy batch job registrations)', () => {
       `)
     ).toThrow()
 
-    // Different batch_id on same database succeeds
+    // Different batch_id on the same database succeeds when the earlier job is terminal — the
+    // single-flight index (schema_v9) admits only one non-terminal row per database.
     sqlite.exec(`
-      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at)
-      VALUES ('b2', 'db1', 102, 'u1', 'hdfs:///app.jar', NULL, 1002);
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status)
+      VALUES ('b2', 'db1', 102, 'u1', 'hdfs:///app.jar', NULL, 1002, 'success');
     `)
     expect(sqlite.prepare('SELECT COUNT(*) as n FROM livy_batches').all()).toEqual([{ n: 2 }])
+  })
+})
+
+describe('schema_v9 (Livy single-flight gate)', () => {
+  it('adds the status column and enforces one non-terminal row per database', async () => {
+    const { db, sqlite } = sqliteD1()
+    const env = fakeEnv({ DB: db, TABLE_PREFIX: '' })
+    await runMigrations(env)
+
+    const columns = (table: string) =>
+      (sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name)
+    expect(columns('livy_batches')).toContain('status')
+
+    sqlite.exec(`
+      INSERT INTO users (id, email, name, role, created_at, updated_at)
+      VALUES ('u1', 'u1@example.com', 'U1', 'member', 0, 0);
+      INSERT INTO d1_databases (id, name, binding_name, created_at)
+      VALUES ('db1', 'one', 'spark:db1', 0);
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at)
+      VALUES ('b1', 'db1', 101, 'u1', 'hdfs:///app.jar', NULL, 1000);
+    `)
+
+    // A second non-terminal row on the same database violates the partial unique index.
+    expect(() =>
+      sqlite.exec(`
+        INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at)
+        VALUES ('b2', 'db1', 102, 'u1', 'hdfs:///other.jar', NULL, 1001);
+      `)
+    ).toThrow(/unique/i)
+
+    // Settling the first job to a terminal state frees the slot; another database is unaffected.
+    sqlite.exec(`UPDATE livy_batches SET status = 'success' WHERE id = 'b1'`)
+    sqlite.exec(`
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at)
+      VALUES ('b2', 'db1', 102, 'u1', 'hdfs:///other.jar', NULL, 1001);
+    `)
+    sqlite.exec(`
+      INSERT INTO d1_databases (id, name, binding_name, created_at)
+      VALUES ('db2', 'two', 'spark:db2', 0);
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at)
+      VALUES ('b3', 'db2', 201, 'u1', 'hdfs:///db2.jar', NULL, 1002);
+    `)
+    expect(sqlite.prepare('SELECT COUNT(*) as n FROM livy_batches').all()).toEqual([{ n: 3 }])
   })
 })

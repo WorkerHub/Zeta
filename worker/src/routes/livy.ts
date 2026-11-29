@@ -12,8 +12,11 @@ import type { DatabaseRow, Env, LivyBatchRow, Variables } from '../types'
 
 // ── Livy Forwarding Layer (Batches / Logs) ───────────────────────────────────
 // Proxies requests to a Spark Livy 0.8.0 instance using the stored platform token.
-// Fixed configuration: spark.hadoop.hive.metastore.schema.verification=false is
-// injected into POST /batches on the server side.
+// Fixed configuration: spark.hadoop.hive.metastore.schema.verification=false and
+// spark.cores.max=2 are injected into POST /batches on the server side. The latter fills the
+// Worker's two cores because the single-flight gate guarantees only one jar job runs per database.
+// Submissions are single-flight: at most one non-terminal batch per database, enforced atomically
+// by a partial unique index on the registration table.
 // Credentials and internal URLs are never echoed to clients or logs.
 
 const livy = new Hono<{ Bindings: Env; Variables: Variables }>()
@@ -24,6 +27,19 @@ type Ctx = Context<{ Bindings: Env; Variables: Variables }>
 export const FIXED_LIVY_CONF = {
   'spark.hadoop.hive.metastore.schema.verification': 'false',
 }
+
+// Terminal states the single-flight gate and the web UI agree on. Any other Livy state
+// (starting, running, idle, busy, recovering, not_started, …) is in-flight and blocks a
+// new submission for the same database.
+const TERMINAL_LIVY_STATES = ['success', 'dead', 'killed', 'error', 'unknown'] as const
+
+const isTerminalLivyState = (state: string): boolean =>
+  (TERMINAL_LIVY_STATES as readonly string[]).includes(state.toLowerCase())
+
+// The message both the pre-flight check and the INSERT gate return when a job is already
+// in flight for the same database.
+const SINGLE_FLIGHT_ERROR =
+  'A batch job is already running for this Spark database. Wait for it to finish, or terminate it first.'
 
 interface ResolvedLivyTarget {
   databaseId: string
@@ -154,6 +170,63 @@ async function livyFetch(
   return { ok: res.ok, status: res.status, data }
 }
 
+interface InFlightBatchRow {
+  id: string
+  batch_id: number
+}
+
+// The registry's non-terminal rows for one database — the exact predicate the partial unique
+// index enforces, so the friendly pre-check and the authoritative gate never disagree.
+async function activeBatchRows(c: Ctx, databaseId: string): Promise<InFlightBatchRow[]> {
+  const T = tables(c.env)
+  const placeholders = TERMINAL_LIVY_STATES.map((_, i) => `?${i + 2}`).join(',')
+  const rows = await c.env.DB.prepare(
+    `SELECT id, batch_id FROM ${T.livy_batches} WHERE database_id = ?1 AND status NOT IN (${placeholders})`
+  )
+    .bind(databaseId, ...TERMINAL_LIVY_STATES)
+    .all<InFlightBatchRow>()
+  return rows.results
+}
+
+// Pulls the live state for one registered batch and writes it back to the registry when the
+// answer is authoritative: a 2xx state, or a 404 (the batch is gone). A transient failure is not
+// written back, so a flaky Livy read can never release the single-flight slot on its own.
+async function refreshBatchStatus(c: Ctx, target: ResolvedLivyTarget, row: InFlightBatchRow): Promise<string | null> {
+  const res = await livyFetch(target, `/batches/${encodeURIComponent(String(row.batch_id))}`)
+  let state: string | null = null
+  if (res.ok && res.data && typeof res.data === 'object') {
+    const d = res.data as Record<string, unknown>
+    if (typeof d.state === 'string') state = d.state
+  } else if (res.status === 404) {
+    state = 'unknown'
+  }
+  if (state !== null) {
+    const T = tables(c.env)
+    await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET status = ?1 WHERE id = ?2`).bind(state, row.id).run()
+  }
+  return state
+}
+
+// Reports the state to surface for one already-fetched batch and keeps the registry status fresh.
+// Only a 2xx state or a 404 is authoritative enough to write back; anything else degrades the
+// display to 'unknown' without releasing the slot.
+async function settleBatchStatus(c: Ctx, rowId: string, res: LivyFetchResult): Promise<string> {
+  if (res.ok && res.data && typeof res.data === 'object') {
+    const d = res.data as Record<string, unknown>
+    if (typeof d.state === 'string') {
+      const T = tables(c.env)
+      await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET status = ?1 WHERE id = ?2`).bind(d.state, rowId).run()
+      return d.state
+    }
+    return 'unknown'
+  }
+  if (res.status === 404) {
+    const T = tables(c.env)
+    await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET status = 'unknown' WHERE id = ?1`).bind(rowId).run()
+  }
+  return 'unknown'
+}
+
 // ── Batch job submission and monitoring ──────────────────────────────────────
 
 livy.post('/:id/livy/batches', async (c) => {
@@ -167,7 +240,7 @@ livy.post('/:id/livy/batches', async (c) => {
 
   const livyPayload: Record<string, unknown> = {
     file: body.file.trim(),
-    conf: { ...FIXED_LIVY_CONF },
+    conf: { ...FIXED_LIVY_CONF, 'spark.cores.max': '2' },
   }
   let className: string | null = null
   if (typeof body.className === 'string' && body.className.trim()) {
@@ -178,6 +251,17 @@ livy.post('/:id/livy/batches', async (c) => {
     livyPayload.args = body.args.map(String)
   } else if (typeof body.args === 'string' && body.args.trim()) {
     livyPayload.args = [body.args.trim()]
+  }
+
+  // Friendly single-flight pre-check: refresh the registry's in-flight rows from Livy so their
+  // status stays fresh, and reject with a clear message if one is still running. The authoritative
+  // gate is the INSERT below — its partial unique index is what stops two concurrent submits.
+  const inFlight = await activeBatchRows(c, target.databaseId)
+  for (const row of inFlight) {
+    const state = await refreshBatchStatus(c, target, row)
+    if (state === null || !isTerminalLivyState(state)) {
+      return c.json({ error: SINGLE_FLIGHT_ERROR }, 409)
+    }
   }
 
   const res = await livyFetch(target, '/batches', {
@@ -195,12 +279,21 @@ livy.post('/:id/livy/batches', async (c) => {
   const ts = now()
   const T = tables(c.env)
 
-  await c.env.DB.prepare(
-    `INSERT INTO ${T.livy_batches} (id, database_id, batch_id, user_id, file, class_name, created_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
-  )
-    .bind(recordId, target.databaseId, batchId, c.get('userId'), body.file.trim(), className, ts)
-    .run()
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO ${T.livy_batches} (id, database_id, batch_id, user_id, file, class_name, created_at, status)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'starting')`
+    )
+      .bind(recordId, target.databaseId, batchId, c.get('userId'), body.file.trim(), className, ts)
+      .run()
+  } catch (err) {
+    // The partial unique index admits at most one non-terminal row per database. A concurrent
+    // submit that won the race to the INSERT surfaces here as a UNIQUE constraint failure.
+    if (/unique constraint failed/i.test(err instanceof Error ? err.message : String(err))) {
+      return c.json({ error: SINGLE_FLIGHT_ERROR }, 409)
+    }
+    throw err
+  }
 
   return c.json(
     {
@@ -230,26 +323,16 @@ livy.get('/:id/livy/batches', async (c) => {
   const results = await Promise.all(
     rows.results.map(async (row) => {
       const res = await livyFetch(target, `/batches/${encodeURIComponent(String(row.batch_id))}`)
-      if (res.ok && res.data && typeof res.data === 'object') {
-        const d = res.data as Record<string, unknown>
-        return {
-          id: row.id,
-          batch_id: row.batch_id,
-          file: row.file,
-          class_name: row.class_name,
-          created_at: row.created_at,
-          state: typeof d.state === 'string' ? d.state : 'unknown',
-          appId: typeof d.appId === 'string' ? d.appId : null,
-        }
-      }
+      const state = await settleBatchStatus(c, row.id, res)
+      const d = res.ok && res.data && typeof res.data === 'object' ? (res.data as Record<string, unknown>) : null
       return {
         id: row.id,
         batch_id: row.batch_id,
         file: row.file,
         class_name: row.class_name,
         created_at: row.created_at,
-        state: 'unknown',
-        appId: null,
+        state,
+        appId: d !== null && typeof d.appId === 'string' ? d.appId : null,
       }
     })
   )
@@ -277,7 +360,16 @@ livy.get('/:id/livy/batches/:batchId', async (c) => {
 
   const batchId = encodeURIComponent(String(batchIdNum))
   const res = await livyFetch(target, `/batches/${batchId}`)
-  if (res.status === 404) return c.json({ error: 'Batch not found' }, 404)
+  if (res.status === 404) {
+    await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET status = 'unknown' WHERE id = ?1`).bind(batchRow.id).run()
+    return c.json({ error: 'Batch not found' }, 404)
+  }
+  if (res.ok && res.data && typeof res.data === 'object') {
+    const d = res.data as Record<string, unknown>
+    if (typeof d.state === 'string') {
+      await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET status = ?1 WHERE id = ?2`).bind(d.state, batchRow.id).run()
+    }
+  }
   return c.json(res.data, res.status as 200)
 })
 
@@ -310,6 +402,38 @@ livy.get('/:id/livy/batches/:batchId/log', async (c) => {
   const res = await livyFetch(target, `/batches/${batchId}/log${qs}`)
   if (res.status === 404) return c.json({ error: 'Batch not found' }, 404)
   return c.json(res.data, res.status as 200)
+})
+
+livy.delete('/:id/livy/batches/:batchId', async (c) => {
+  const target = await resolveLivyTarget(c, c.req.param('id'), 'write')
+  if (target instanceof Response) return target
+
+  const rawBatchId = c.req.param('batchId')
+  const batchIdNum = Number(rawBatchId)
+  if (!rawBatchId.trim() || !Number.isInteger(batchIdNum)) {
+    return c.json({ error: 'Batch not found' }, 404)
+  }
+
+  const T = tables(c.env)
+  const batchRow = await c.env.DB.prepare(
+    `SELECT id, user_id FROM ${T.livy_batches} WHERE database_id = ?1 AND batch_id = ?2`
+  )
+    .bind(target.databaseId, batchIdNum)
+    .first<{ id: string; user_id: string }>()
+  if (!batchRow) return c.json({ error: 'Batch not found' }, 404)
+
+  // Ownership: the submitter or an admin. A non-owner who still holds write permission on the
+  // database gets a clear 403 — they may submit, but may not kill another user's job.
+  if (batchRow.user_id !== c.get('userId') && c.get('userRole') !== 'admin') {
+    return c.json({ error: 'Access denied' }, 403)
+  }
+
+  // Forward the kill to Livy, then settle the registration regardless of Livy's answer: a 404
+  // from Livy still frees the single-flight slot, so a stuck job can always be released.
+  await livyFetch(target, `/batches/${encodeURIComponent(String(batchIdNum))}`, { method: 'DELETE' })
+  await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET status = 'killed' WHERE id = ?1`).bind(batchRow.id).run()
+
+  return c.json({ status: 'killed' })
 })
 
 export default livy
