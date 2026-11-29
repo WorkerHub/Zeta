@@ -166,4 +166,7 @@ export interface LivyBatchRow {
   // Durable copy of the Livy batch state, kept fresh by the list/detail endpoints so the
   // single-flight partial unique index can admit or reject a submit (schema_v9).
   status: string
+  // Spark application id parsed from the driver log (schema_v10). Null until the log yields the
+  // fixed "Connected to Spark cluster with app ID app-…" line.
+  app_id: string | null
 }

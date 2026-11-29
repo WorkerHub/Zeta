@@ -270,6 +270,32 @@ describe('GET /api/admin/databases (kind=spark)', () => {
     expect(JSON.stringify(memberJson)).not.toContain(livyToken)
     expect(JSON.stringify(memberJson)).not.toContain(livyUrl)
   })
+
+  it('reports has_history_server: true when History Server fields are configured, without echoing them', async () => {
+    const e = env()
+    spark.queue.push({ kind: 'ok' })
+    const historyUrl = 'https://history-18080.publish.example.dev'
+    const historyToken = 'history-server-token-secret'
+    await callWorker(
+      e,
+      '/api/admin/databases',
+      postJson(body({ history_url: historyUrl, history_platform_token: historyToken }), {
+        headers: await adminHeaders(e),
+      })
+    )
+
+    const res = await callWorker(e, '/api/admin/databases', { headers: await adminHeaders(e) })
+    expect(res.status).toBe(200)
+    const text = await res.text()
+    expect(text).not.toContain(historyUrl)
+    expect(text).not.toContain(historyToken)
+    const json = JSON.parse(text) as { results: Array<Record<string, unknown>> }
+    expect(json.results[0]).toMatchObject({
+      kind: 'spark',
+      has_connection: true,
+      has_history_server: true,
+    })
+  })
 })
 
 describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
@@ -444,6 +470,77 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     expect(unsealed.livy_platform_token).toBeUndefined()
   })
 
+  it('updates History Server fields on an existing spark row without re-testing or re-entering connection_url', async () => {
+    const e = env()
+    const id = await seed(e)
+    const res = await callWorker(e, `/api/admin/databases/${id}`, {
+      ...postJson(
+        {
+          history_url: 'https://history-18080.publish.example.dev',
+          history_platform_token: 'history-tok-123',
+        },
+        { headers: await adminHeaders(e) }
+      ),
+      method: 'PATCH',
+    })
+    expect(res.status).toBe(200)
+    const json = (await res.json()) as { database: Record<string, unknown> }
+    expect(json.database).toMatchObject({ has_history_server: true })
+    expect(spark.calls).toEqual([]) // Did not invoke Spark health check
+
+    const sealed = (await listRows(e))[0]!.connection_secret as string
+    expect(JSON.parse(await openSecret(e, sealed))).toMatchObject({
+      url: URL,
+      platform_token: PLATFORM,
+      app_token: APP,
+      history_url: 'https://history-18080.publish.example.dev',
+      history_platform_token: 'history-tok-123',
+    })
+  })
+
+  it('clears History Server fields when both are set to empty string', async () => {
+    const e = env()
+    const sealed = await sealSecret(
+      e,
+      JSON.stringify({
+        url: URL,
+        platform_token: PLATFORM,
+        app_token: APP,
+        history_url: 'https://history.example.dev',
+        history_platform_token: 'tok',
+      })
+    )
+    await e.DB.prepare(
+      `INSERT INTO d1_databases (id, name, binding_name, cf_database_id, kind, connection_secret, is_active, created_at)
+       VALUES ('sp3', 'spark3', 'spark:sp3', NULL, 'spark', ?1, 1, 0)`
+    )
+      .bind(sealed)
+      .run()
+
+    const res = await callWorker(e, '/api/admin/databases/sp3', {
+      ...postJson({ history_url: '', history_platform_token: '' }, { headers: await adminHeaders(e) }),
+      method: 'PATCH',
+    })
+    expect(res.status).toBe(200)
+    const json = (await res.json()) as { database: Record<string, unknown> }
+    expect(json.database).toMatchObject({ has_history_server: false })
+
+    const unsealed = JSON.parse(await openSecret(e, (await listRows(e))[0]!.connection_secret as string))
+    expect(unsealed.history_url).toBeUndefined()
+    expect(unsealed.history_platform_token).toBeUndefined()
+  })
+
+  it('rejects unpaired History Server fields in PATCH with 400', async () => {
+    const e = env()
+    const id = await seed(e)
+    const res = await callWorker(e, `/api/admin/databases/${id}`, {
+      ...postJson({ history_url: 'https://history.example.dev' }, { headers: await adminHeaders(e) }),
+      method: 'PATCH',
+    })
+    expect(res.status).toBe(400)
+    expect(((await res.json()) as { error: string }).error).toContain('together')
+  })
+
   it('rejects unpaired Livy fields in PATCH with 400', async () => {
     const e = env()
     const id = await seed(e)
@@ -492,6 +589,47 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     expect(res.status).toBe(400)
     expect(((await res.json()) as { error: string }).error).toContain(
       'Livy configuration is only available for Spark databases'
+    )
+  })
+
+  it('rejects History Server fields on POST for non-spark targets with 400', async () => {
+    const e = env()
+    const res = await callWorker(
+      e,
+      '/api/admin/databases',
+      postJson(
+        {
+          kind: 'postgres',
+          name: 'pg-test',
+          connection_url: 'postgres://u:p@localhost:5432/db',
+          history_url: 'https://history.example.dev',
+          history_platform_token: 'tok',
+        },
+        { headers: await adminHeaders(e) }
+      )
+    )
+    expect(res.status).toBe(400)
+    expect(((await res.json()) as { error: string }).error).toContain(
+      'History Server is only available for Spark databases'
+    )
+  })
+
+  it('rejects History Server fields on PATCH for non-spark targets with 400', async () => {
+    const e = env()
+    await e.DB.prepare(
+      `INSERT INTO d1_databases (id, name, binding_name, cf_database_id, kind, connection_secret, is_active, created_at)
+       VALUES ('pg2', 'pg-test', 'pg:pg2', NULL, 'postgres', NULL, 1, 0)`
+    ).run()
+    const res = await callWorker(e, '/api/admin/databases/pg2', {
+      ...postJson(
+        { history_url: 'https://history.example.dev', history_platform_token: 'tok' },
+        { headers: await adminHeaders(e) }
+      ),
+      method: 'PATCH',
+    })
+    expect(res.status).toBe(400)
+    expect(((await res.json()) as { error: string }).error).toContain(
+      'History Server is only available for Spark databases'
     )
   })
 })

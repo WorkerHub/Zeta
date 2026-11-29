@@ -13,7 +13,12 @@ import { effectiveProvider, normalizeProvider } from '../lib/provider'
 import { MAX_RUN_LIMIT, MAX_RUN_QUOTA_MB, parseBoundedInt, pruneRuns } from '../lib/runs'
 import { openSecret, sealLegacySecret, sealSecret } from '../lib/secrets'
 import { runSetup } from '../lib/setup'
-import { checkDatabaseHasSparkUi, checkHasLivy, normalizeSparkAccess } from '../lib/spark-access'
+import {
+  checkDatabaseHasHistoryServer,
+  checkDatabaseHasSparkUi,
+  checkHasLivy,
+  normalizeSparkAccess,
+} from '../lib/spark-access'
 import { SparkQueryError, testSparkConnection } from '../lib/spark-executor'
 import { sparkSessionKey } from '../lib/spark-profile'
 import { requireAdmin } from '../middleware/auth'
@@ -302,6 +307,8 @@ interface ConnectionBody {
   ui_platform_token?: unknown
   livy_url?: unknown
   livy_platform_token?: unknown
+  history_url?: unknown
+  history_platform_token?: unknown
 }
 
 // Proves pasted credentials against the real server before anything is saved. Registration,
@@ -327,6 +334,8 @@ async function verifyConnection(
       ui_platform_token: body.ui_platform_token,
       livy_url: body.livy_url,
       livy_platform_token: body.livy_platform_token,
+      history_url: body.history_url,
+      history_platform_token: body.history_platform_token,
     })
     if (!access.ok) return c.json({ error: access.error }, 400)
     try {
@@ -379,6 +388,7 @@ async function adminDatabaseDto(env: Env, row: DatabaseRow) {
   const kind = rest.kind ?? 'sqlite'
   const has_spark_ui = await checkDatabaseHasSparkUi(env, row)
   const has_livy = await checkHasLivy(env, row)
+  const has_history_server = await checkDatabaseHasHistoryServer(env, row)
   return {
     ...rest,
     kind,
@@ -387,6 +397,7 @@ async function adminDatabaseDto(env: Env, row: DatabaseRow) {
     has_connection: connection_secret !== null && connection_secret !== undefined,
     has_spark_ui,
     has_livy,
+    has_history_server,
     is_app_db: isAppDb(env, row.cf_database_id),
   }
 }
@@ -410,6 +421,8 @@ admin.post('/databases/test-connection', async (c) => {
       app_token?: unknown
       livy_url?: unknown
       livy_platform_token?: unknown
+      history_url?: unknown
+      history_platform_token?: unknown
     }>()
     .catch(() => null)
   if (!body) return c.json({ error: 'Invalid body' }, 400)
@@ -477,6 +490,8 @@ admin.post('/databases', async (c) => {
       ui_platform_token?: unknown
       livy_url?: unknown
       livy_platform_token?: unknown
+      history_url?: unknown
+      history_platform_token?: unknown
       provider?: unknown
     }>()
     .catch(() => null)
@@ -490,6 +505,9 @@ admin.post('/databases', async (c) => {
   }
   if (kind !== 'spark' && (body.livy_url !== undefined || body.livy_platform_token !== undefined)) {
     return c.json({ error: 'Livy configuration is only available for Spark databases.' }, 400)
+  }
+  if (kind !== 'spark' && (body.history_url !== undefined || body.history_platform_token !== undefined)) {
+    return c.json({ error: 'History Server is only available for Spark databases.' }, 400)
   }
 
   // Display-only label; a blank value keeps the engine's own provider.
@@ -603,6 +621,8 @@ admin.patch('/databases/:id', async (c) => {
       ui_platform_token?: unknown
       livy_url?: unknown
       livy_platform_token?: unknown
+      history_url?: unknown
+      history_platform_token?: unknown
       provider?: unknown
     }>()
     .catch(() => null)
@@ -636,6 +656,9 @@ admin.patch('/databases/:id', async (c) => {
   if (rowKind !== 'spark' && (body.livy_url !== undefined || body.livy_platform_token !== undefined)) {
     return c.json({ error: 'Livy configuration is only available for Spark databases.' }, 400)
   }
+  if (rowKind !== 'spark' && (body.history_url !== undefined || body.history_platform_token !== undefined)) {
+    return c.json({ error: 'History Server is only available for Spark databases.' }, 400)
+  }
 
   const updates: string[] = []
   const bindings: unknown[] = []
@@ -649,13 +672,17 @@ admin.patch('/databases/:id', async (c) => {
     let uiTokenToPass = body.ui_platform_token
     let livyUrlToPass = body.livy_url
     let livyTokenToPass = body.livy_platform_token
+    let historyUrlToPass = body.history_url
+    let historyTokenToPass = body.history_platform_token
     if (
       rowKind === 'spark' &&
       row.connection_secret &&
       (uiUrlToPass === undefined ||
         uiTokenToPass === undefined ||
         livyUrlToPass === undefined ||
-        livyTokenToPass === undefined)
+        livyTokenToPass === undefined ||
+        historyUrlToPass === undefined ||
+        historyTokenToPass === undefined)
     ) {
       try {
         const existing = JSON.parse(await openSecret(c.env, row.connection_secret))
@@ -663,6 +690,8 @@ admin.patch('/databases/:id', async (c) => {
         if (uiTokenToPass === undefined) uiTokenToPass = existing.ui_platform_token
         if (livyUrlToPass === undefined) livyUrlToPass = existing.livy_url
         if (livyTokenToPass === undefined) livyTokenToPass = existing.livy_platform_token
+        if (historyUrlToPass === undefined) historyUrlToPass = existing.history_url
+        if (historyTokenToPass === undefined) historyTokenToPass = existing.history_platform_token
       } catch {
         /* ignore */
       }
@@ -673,6 +702,8 @@ admin.patch('/databases/:id', async (c) => {
       ui_platform_token: uiTokenToPass,
       livy_url: livyUrlToPass,
       livy_platform_token: livyTokenToPass,
+      history_url: historyUrlToPass,
+      history_platform_token: historyTokenToPass,
     })
     if (verified instanceof Response) return verified
     updates.push(`connection_secret = ?${i++}`)
@@ -682,7 +713,9 @@ admin.patch('/databases/:id', async (c) => {
     (body.ui_url !== undefined ||
       body.ui_platform_token !== undefined ||
       body.livy_url !== undefined ||
-      body.livy_platform_token !== undefined)
+      body.livy_platform_token !== undefined ||
+      body.history_url !== undefined ||
+      body.history_platform_token !== undefined)
   ) {
     if (!row.connection_secret) {
       return c.json({ error: 'Database has no connection credentials configured.' }, 400)
@@ -720,6 +753,18 @@ admin.patch('/databases/:id', async (c) => {
             ? undefined
             : body.livy_platform_token
           : storedAccess.livy_platform_token,
+      history_url:
+        body.history_url !== undefined
+          ? body.history_url === '' || body.history_url === null
+            ? undefined
+            : body.history_url
+          : storedAccess.history_url,
+      history_platform_token:
+        body.history_platform_token !== undefined
+          ? body.history_platform_token === '' || body.history_platform_token === null
+            ? undefined
+            : body.history_platform_token
+          : storedAccess.history_platform_token,
     }
     const normalized = normalizeSparkAccess(merged)
     if (!normalized.ok) return c.json({ error: normalized.error }, 400)

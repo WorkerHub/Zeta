@@ -64,6 +64,11 @@ function clearSparkUiCookie(c: HeaderSetter, secure: boolean): void {
   c.header('Set-Cookie', `spark_ui_session=; ${flags}`, { append: true })
 }
 
+function clearSparkHistoryCookie(c: HeaderSetter, secure: boolean): void {
+  const flags = `HttpOnly; Path=/spark-history; Max-Age=0; SameSite=Lax${secure ? '; Secure' : ''}`
+  c.header('Set-Cookie', `spark_history_session=; ${flags}`, { append: true })
+}
+
 // ── POST /api/auth/register ───────────────────────────────────────────────────
 
 auth.post('/register', async (c) => {
@@ -424,6 +429,7 @@ auth.post('/logout', async (c) => {
   }
   clearRefreshCookie(c, isSecure(c))
   clearSparkUiCookie(c, isSecure(c))
+  clearSparkHistoryCookie(c, isSecure(c))
   return c.json({ message: 'Logged out' })
 })
 

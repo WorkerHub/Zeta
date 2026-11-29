@@ -12,7 +12,7 @@ export const securityHeaders: MiddlewareHandler<{ Bindings: Env; Variables: Vari
   c.header('X-Content-Type-Options', 'nosniff')
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin')
   c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
-  if (c.req.path.startsWith('/spark-ui')) {
+  if (c.req.path.startsWith('/spark-ui') || c.req.path.startsWith('/spark-history')) {
     c.header('X-Frame-Options', 'SAMEORIGIN')
     c.header(
       'Content-Security-Policy',

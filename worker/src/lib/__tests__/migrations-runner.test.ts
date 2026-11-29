@@ -12,8 +12,12 @@ import { runMigrations, TablePrefixConflictError } from '../migrations-runner'
 
 type Envish = Pick<Env, 'DB' | 'TABLE_PREFIX'>
 
+// Migration names sort by version number, not lexicographically: schema_v10 must follow schema_v9.
+const migrationVersion = (name: string): number => Number(name.replace(/^schema_v/, ''))
 const ledgerRows = (sqlite: DatabaseSync, table = '_schema_migrations') =>
-  (sqlite.prepare(`SELECT name FROM ${table} ORDER BY name`).all() as Array<{ name: string }>).map((r) => r.name)
+  (sqlite.prepare(`SELECT name FROM ${table}`).all() as Array<{ name: string }>)
+    .map((r) => r.name)
+    .sort((a, b) => migrationVersion(a) - migrationVersion(b))
 
 const schemaSnapshot = (sqlite: DatabaseSync) =>
   sqlite.prepare("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all()
