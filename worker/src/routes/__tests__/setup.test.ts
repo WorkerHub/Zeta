@@ -109,6 +109,33 @@ describe('setup endpoint', () => {
     expect((await callWorker(env, '/api/setup', postJson({}))).status).toBe(400)
   })
 
+  it('accepts the secret from the X-Setup-Secret header (deploy auto-upgrade path)', async () => {
+    const { db, calls } = fakeD1()
+    const res = await callWorker(fakeEnv({ DB: db }), '/api/setup', {
+      method: 'POST',
+      headers: { 'X-Setup-Secret': 'test-setup-secret' },
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({
+      ok: true,
+      migrations: expect.arrayContaining([
+        expect.objectContaining({ name: 'schema_v1', status: 'applied' }),
+        expect.objectContaining({ name: 'schema_v10', status: 'applied' }),
+      ]),
+    })
+    expect(calls.some((c) => c.sql.includes('CREATE TABLE IF NOT EXISTS livy_batches'))).toBe(true)
+  })
+
+  it('rejects a wrong X-Setup-Secret header without initialising the schema', async () => {
+    const { db, calls } = fakeD1()
+    const res = await callWorker(fakeEnv({ DB: db }), '/api/setup', {
+      method: 'POST',
+      headers: { 'X-Setup-Secret': 'wrong' },
+    })
+    expect(res.status).toBe(403)
+    expect(calls.filter((c) => !c.sql.includes('rate_limits'))).toHaveLength(0)
+  })
+
   it('refuses to run when SETUP_SECRET is not configured', async () => {
     const { db, calls } = fakeD1()
     const res = await callWorker(fakeEnv({ DB: db, SETUP_SECRET: '' }), '/api/setup', postJson({ secret: 'x' }))

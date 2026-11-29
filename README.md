@@ -98,6 +98,7 @@ In your GitHub repo → **Settings → Secrets and variables → Actions**:
 | `D1_DATABASE_ID` | The D1 Database ID from Step 1 |
 | `KV_NAMESPACE_ID` | The KV Namespace ID from Step 1 |
 | `ALLOW_APP_DB_AS_TARGET` | *(Optional, default off — leave unset or empty for off.)* Injected into `wrangler.toml` at deploy time. Set to exactly `true` to allow Zeta's own app database to be added and queried as a target — for deployments that share one D1 database between Zeta and other projects. Any other value keeps the app database excluded. While enabled the app database is guarded: its effective permission is capped at `write` (destructive statements like `DROP`/`TRUNCATE` are always rejected and `write_drop` cannot be granted on it), and its internal tables (`users`, `settings`, `notebooks`, … everything `TABLE_PREFIX` resolves to, plus the `_<prefix>_schema_migrations` migration ledger) are read-only — including for admins. Write statements whose target table cannot be determined are rejected. |
+| `LIVY_JARS_DIR` | *(Optional, default `/data/jars`.)* Injected into `wrangler.toml` at deploy time — a plain Variable, **not a secret**. The whitelist directory under which a bare Livy submit `file` (a jar name with no `://` scheme and no leading `/`) is resolved before being forwarded to Spark Livy. Changing it needs a redeploy. |
 
 ---
 
@@ -119,9 +120,9 @@ Go to **Workers & Pages → zeta → Settings → Variables and Secrets**:
 |------|-------|
 | `APP_URL` | Your Worker URL, e.g. `https://zeta.yourname.workers.dev` or your custom domain. Use the exact `https://` URL users open: it is the only origin CORS allows, the passkey RP ID, the base of email links and the issuer/audience of every login token (changing it later signs everybody out) |
 | `TABLE_PREFIX` | *(Optional)* Prefix for all internal D1 tables. Three states: **unset** → default prefix `zeta` (`zeta_users`, `zeta_settings`, …); **set to a value** → the value used verbatim, case preserved, with `_` appended (`kp` → `kp_users`, `ZETA` → `ZETA_users`; invalid characters are rejected); **set to an empty string** → no prefix (you accept the risk of table-name collisions). Decide it **before** calling the setup endpoint — it cannot be changed after initialisation. |
-> `CF_ACCOUNT_ID`, `ZETA_APP_DB_ID` and `ALLOW_APP_DB_AS_TARGET` are injected at deploy time from the GitHub Variables `CLOUDFLARE_ACCOUNT_ID`, `D1_DATABASE_ID` and `ALLOW_APP_DB_AS_TARGET` (Step 2) — do **not** set them here. `ALLOW_APP_DB_AS_TARGET` is optional and fails closed: when the GitHub Variable is missing or empty the deploy injects `false`, so the switch stays off. The other injected values are required — a missing one fails the deploy.
+> `CF_ACCOUNT_ID`, `ZETA_APP_DB_ID`, `ALLOW_APP_DB_AS_TARGET` and `LIVY_JARS_DIR` are injected at deploy time from the GitHub Variables `CLOUDFLARE_ACCOUNT_ID`, `D1_DATABASE_ID`, `ALLOW_APP_DB_AS_TARGET` and `LIVY_JARS_DIR` (Step 2) — do **not** set them here. `ALLOW_APP_DB_AS_TARGET` is optional and fails closed: when the GitHub Variable is missing or empty the deploy injects `false`, so the switch stays off. `LIVY_JARS_DIR` is optional and defaults to `/data/jars`. The other injected values are required — a missing one fails the deploy.
 
-> Changing `ALLOW_APP_DB_AS_TARGET` needs a redeploy (push to `main`, or re-run the deploy workflow): the value reaches the Worker through `wrangler.toml`'s `[vars]`, not through the dashboard.
+> Changing `ALLOW_APP_DB_AS_TARGET` or `LIVY_JARS_DIR` needs a redeploy (push to `main`, or re-run the deploy workflow): the value reaches the Worker through `wrangler.toml`'s `[vars]`, not through the dashboard.
 
 > `ENCRYPTION_KEY` and the dashboard variables above stay out of GitHub entirely (the three CI secrets live in GitHub Secrets — see Step 2). The `keep_vars = true` setting in `wrangler.toml` ensures each deployment never overwrites those dashboard values.
 
@@ -140,20 +141,22 @@ The [GitHub Actions workflow](.github/workflows/deploy.yml) will:
 2. Build the React SPA
 3. Patch `wrangler.toml` with the IDs from GitHub Variables
 4. Run `wrangler deploy`
+5. Apply pending D1 migrations (`POST /api/setup` via the Worker's `*.workers.dev` URL)
 
 Watch progress under the **Actions** tab in your repository.
 
 ---
 
-### Step 5 — Initialise the database
+### Step 5 — Database setup (manual fallback)
 
-After the first successful deployment, send this request **once** (the secret travels in the request body, so it never ends up in browser history, access logs or `Referer` headers):
+Deploy applies the schema automatically after every deploy (Step 4, item 5), so you normally do not need to run anything by hand. The request below is a fallback — for example when the automatic step was skipped or failed, or when you want to confirm the schema by hand. It is idempotent and safe to re-run:
 
 ```bash
 curl -X POST https://<your-domain>/api/setup \
-  -H 'Content-Type: application/json' \
-  -d '{"secret":"<SETUP_SECRET>"}'
+  -H 'X-Setup-Secret: <SETUP_SECRET>'
 ```
+
+The secret travels only in the `X-Setup-Secret` header — never in the URL, browser history, access logs or `Referer` headers.
 
 Expected response:
 
@@ -163,11 +166,11 @@ Expected response:
 
 > There is also a setup page at `/setup` that most users will find easier than a terminal: it submits the same `POST /api/setup` request with the secret, so it is guarded by the same rate limit. An admin can hide the page in **Admin → Settings** (`setup_page_enabled`, on by default) — the switch only hides the page; `POST /api/setup` keeps working with the secret, as the recovery channel. `POST /api/setup` is rate-limited to **3 attempts per 10 minutes per IP** (beyond that it answers `429` with a `Retry-After` header); the attempt is counted before the secret is checked.
 
-> The endpoint is idempotent — safe to call multiple times. It applies the versioned schema migrations of `worker/src/lib/migrations.ts` and records each one in a ledger table, `_<prefix>_schema_migrations` (see [Schema migrations](#schema-migrations)). Re-running it applies only what the ledger does not already record and reports every migration as `applied` or `skipped` under `migrations`; it is still the call to make after deploying a version that adds one.
+> The endpoint is idempotent — safe to call multiple times. It applies the versioned schema migrations of `worker/src/lib/migrations.ts` and records each one in a ledger table, `_<prefix>_schema_migrations` (see [Schema migrations](#schema-migrations)). Re-running it applies only what the ledger does not already record and reports every migration as `applied` or `skipped` under `migrations`.
 >
 > Earlier versions used `GET /api/setup/<SETUP_SECRET>`. That form is gone: it now returns `405` and does nothing. If you ever opened the old URL, consider rotating `SETUP_SECRET`.
 
-> Once the database is initialised, a signed-in admin can run the same check-and-upgrade from **Admin → Settings** (the **Check & upgrade database** button) without the secret — the admin session is the credential. First-time initialisation still needs the `/setup` page or the `curl` command above.
+> Once the database is initialised, a signed-in admin can run the same check-and-upgrade from **Admin → Settings** (the **Check & upgrade database** button) without the secret — the admin session is the credential. On a new install, the first account still registers at `/register` — that first user becomes the admin.
 
 ---
 
@@ -327,6 +330,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | `D1_DATABASE_ID` | Variable | D1 database ID |
 | `KV_NAMESPACE_ID` | Variable | KV namespace ID |
 | `ALLOW_APP_DB_AS_TARGET` | Variable | *(Optional, default off)* Injected into the Worker at deploy time; set to exactly `true` to allow the app's own database as a query target. Missing or empty → `false` injected, switch stays off |
+| `LIVY_JARS_DIR` | Variable | *(Optional, default `/data/jars`)* Plain Variable (not a secret) injected at deploy time; the whitelist directory for bare Livy submit jar names. Changing it needs a redeploy. |
 
 ### Cloudflare Dashboard (set manually)
 
