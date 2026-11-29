@@ -42,6 +42,8 @@ describe('getMigrations', () => {
       'schema_v8',
       'schema_v9',
       'schema_v10',
+      'schema_v11',
+      'schema_v12',
     ])
     expect(migrations[0]!.sql).not.toMatch(/PRAGMA/)
     expect(migrations[0]!.sql).not.toMatch(/\bALTER TABLE\b/)
@@ -138,6 +140,35 @@ describe('getMigrations', () => {
     expect(statements('').some((s) => s.includes('CREATE TABLE IF NOT EXISTS users ('))).toBe(true)
     expect(statements('').some((s) => s.includes('REFERENCES users(id)'))).toBe(true)
     expect(statements(undefined).some((s) => s.includes('CREATE TABLE IF NOT EXISTS zeta_users ('))).toBe(true)
+  })
+
+  it('adds the driver-log archive columns to livy_batches, additive and prefix-aware', () => {
+    const sql = getMigrations(env('ZETA')).find((m) => m.name === 'schema_v11')!.sql
+    expect(sql).toContain('ALTER TABLE ZETA_livy_batches ADD COLUMN log_body TEXT')
+    expect(sql).toContain('ALTER TABLE ZETA_livy_batches ADD COLUMN log_truncated INTEGER NOT NULL DEFAULT 0')
+    expect(sql).toContain('ALTER TABLE ZETA_livy_batches ADD COLUMN log_archived_at INTEGER')
+    // Additive only: nothing is dropped, renamed or rewritten
+    expect(sql).not.toMatch(/\b(DROP|RENAME)\b/i)
+    expect(sql).not.toMatch(/UPDATE |DELETE /i)
+    expect(getMigrations(env('')).find((m) => m.name === 'schema_v11')!.sql).toBe(
+      [
+        'ALTER TABLE livy_batches ADD COLUMN log_body TEXT',
+        'ALTER TABLE livy_batches ADD COLUMN log_truncated INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE livy_batches ADD COLUMN log_archived_at INTEGER',
+      ].join(';\n')
+    )
+  })
+
+  it('creates the waker execution ledger, prefix-aware and idempotent', () => {
+    const sql = getMigrations(env('ZETA')).find((m) => m.name === 'schema_v12')!.sql
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS ZETA_waker_executions (')
+    expect(sql).toContain('execution_id TEXT PRIMARY KEY')
+    // Additive only: nothing is dropped, renamed or rewritten
+    expect(sql).not.toMatch(/\b(DROP|RENAME)\b/i)
+    expect(sql).not.toMatch(/UPDATE |DELETE /i)
+    expect(getMigrations(env('')).find((m) => m.name === 'schema_v12')!.sql).toContain(
+      'CREATE TABLE IF NOT EXISTS waker_executions ('
+    )
   })
 })
 
@@ -471,6 +502,9 @@ describe('schema_v8 (Livy batch job registrations)', () => {
       'created_at',
       'status',
       'app_id',
+      'log_body',
+      'log_truncated',
+      'log_archived_at',
     ])
 
     const indexes = (

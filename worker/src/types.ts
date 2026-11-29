@@ -23,6 +23,11 @@ export interface Env {
   // Managed as a GitHub repo Variable and injected into wrangler.toml's [vars] at deploy time by
   // scripts/patch-wrangler.mjs (missing → "/data/jars"). Read only by livy.ts.
   LIVY_JARS_DIR?: string
+  // Optional scheduled-task switch (tech-scheme §8 three-state). Unset/empty → the deploy
+  // materialises CRON_SCHEDULE into the official Cron Trigger; 'false' → no scheduling; any other
+  // truthy value → the waker service takes over and the scheduled() handler yields to it. Injected
+  // as a GitHub Secret only when configured. Static periodic tasks use only this signing key.
+  WAKER_SIGNING_KEY?: string
   // Cloudflare D1 HTTP API — query targets are reached over the REST API instead of bindings
   CF_ACCOUNT_ID: string // Cloudflare account ID (32-char hex) used to build the D1 API URL
   CLOUDFLARE_API_TOKEN: string // API token with "D1 → Edit" permission, used to list + query target D1s
@@ -174,4 +179,11 @@ export interface LivyBatchRow {
   // Spark application id parsed from the driver log (schema_v10). Null until the log yields the
   // fixed "Connected to Spark cluster with app ID app-…" line.
   app_id: string | null
+  // Driver-log archive (schema_v11): the archived driver log body (tail when truncated), null until
+  // the batch reached a terminal state and the log was fetched from Livy.
+  log_body: string | null
+  // 1 when log_body was truncated to the storage cap (lib/log-archive.ts).
+  log_truncated: number
+  // Unix seconds when the log was archived; the 7-day cleanup keyed on it.
+  log_archived_at: number | null
 }

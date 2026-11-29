@@ -30,6 +30,38 @@ const OPTIONAL_PLACEHOLDERS = [
 // JSON string escapes (\" \\ \n \uXXXX ...) are all valid in TOML basic strings.
 export const tomlString = (value) => JSON.stringify(value)
 
+// tech-scheme §8 three-state scheduling. The committed wrangler.toml always ships `crons = []`;
+// at deploy the schedule is materialised from the CRON_SCHEDULE repo Variable depending on
+// WAKER_SIGNING_KEY:
+//   * signing key unset/empty → official Cron Trigger with the CRON_SCHEDULE entries;
+//   * signing key 'false'     → no scheduling (crons stays []);
+//   * signing key truthy      → waker owns scheduling, crons stays [].
+const CRON_LINE_RE = /^(\s*)crons\s*=\s*\[\s*\]\s*$/m
+
+// Mirrors lib/waker.ts normalizeKey(): non-string / trim-empty / `*_PLACEHOLDER` → null
+// (unconfigured). The reserved value `false` is kept verbatim and treated as "disabled".
+function normalizeWakerSigningKey(raw) {
+  if (typeof raw !== 'string') return null
+  const key = raw.trim()
+  if (key.length === 0) return null
+  if (key.endsWith('_PLACEHOLDER')) return null
+  return key
+}
+
+export function materializeCrons(toml, env) {
+  const schedule = (env.CRON_SCHEDULE ?? '').trim()
+  const signingKey = normalizeWakerSigningKey(env.WAKER_SIGNING_KEY)
+  const useOfficialCron = signingKey === null && schedule !== ''
+  const entries = useOfficialCron
+    ? schedule
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter((entry) => entry !== '')
+        .map(tomlString)
+    : []
+  return toml.replace(CRON_LINE_RE, (_match, indent) => `${indent}crons = [${entries.join(', ')}]`)
+}
+
 function fillPlaceholder(toml, placeholder, value) {
   const quoted = `"${placeholder}"`
   const parts = toml.split(quoted)
@@ -53,7 +85,7 @@ export function patchWrangler(template, env) {
   for (const [placeholder, name, fallback] of OPTIONAL_PLACEHOLDERS) {
     toml = fillPlaceholder(toml, placeholder, env[name]?.trim() || fallback)
   }
-  return { toml }
+  return { toml: materializeCrons(toml, env) }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

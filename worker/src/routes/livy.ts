@@ -2,6 +2,7 @@ import type { Context } from 'hono'
 import { Hono } from 'hono'
 import { now, tables } from '../lib/db'
 import { uuid } from '../lib/id'
+import { MAX_LOG_BYTES, MAX_LOG_LINES, truncateLogTail } from '../lib/log-archive'
 import { openSecret } from '../lib/secrets'
 import type { SparkAccess } from '../lib/spark-access'
 import { normalizeSparkAccess } from '../lib/spark-access'
@@ -133,6 +134,13 @@ const TERMINAL_LIVY_STATES = ['success', 'dead', 'killed', 'error', 'unknown'] a
 
 const isTerminalLivyState = (state: string): boolean =>
   (TERMINAL_LIVY_STATES as readonly string[]).includes(state.toLowerCase())
+
+// Terminal states that still hold a fetchable driver log in Livy. `unknown` is the sentinel
+// written when Livy answers 404 (the batch is already purged), so there is nothing left to archive.
+const ARCHIVABLE_TERMINAL_STATES = ['success', 'dead', 'killed', 'error'] as const
+
+const isArchivableTerminalState = (state: string): boolean =>
+  (ARCHIVABLE_TERMINAL_STATES as readonly string[]).includes(state.toLowerCase())
 
 // The message both the pre-flight check and the INSERT gate return when a job is already
 // in flight for the same database.
@@ -329,6 +337,7 @@ async function refreshBatchStatus(c: Ctx, target: ResolvedLivyTarget, row: InFli
   }
   if (state !== null) {
     await writeStatusIfActive(c, row.id, state)
+    if (isArchivableTerminalState(state)) c.executionCtx.waitUntil(archiveDriverLog(c, target, row.id, row.batch_id))
   }
   return state
 }
@@ -336,11 +345,18 @@ async function refreshBatchStatus(c: Ctx, target: ResolvedLivyTarget, row: InFli
 // Reports the state to surface for one already-fetched batch and keeps the registry status fresh.
 // Only a 2xx state or a 404 is authoritative enough to write back; anything else degrades the
 // display to 'unknown' without releasing the slot.
-async function settleBatchStatus(c: Ctx, rowId: string, res: LivyFetchResult): Promise<string> {
+async function settleBatchStatus(
+  c: Ctx,
+  rowId: string,
+  batchId: number,
+  target: ResolvedLivyTarget,
+  res: LivyFetchResult
+): Promise<string> {
   if (res.ok && res.data && typeof res.data === 'object') {
     const d = res.data as Record<string, unknown>
     if (typeof d.state === 'string') {
       await writeStatusIfActive(c, rowId, d.state)
+      if (isArchivableTerminalState(d.state)) c.executionCtx.waitUntil(archiveDriverLog(c, target, rowId, batchId))
       return d.state
     }
     return 'unknown'
@@ -349,6 +365,50 @@ async function settleBatchStatus(c: Ctx, rowId: string, res: LivyFetchResult): P
     await writeStatusIfActive(c, rowId, 'unknown')
   }
   return 'unknown'
+}
+
+// Fetches a terminal batch's full driver log from Livy and stores the (possibly truncated) tail in
+// the registry. Idempotent: a row that already has log_body is left alone, and the UPDATE's
+// `log_body IS NULL` guard keeps a concurrent archiver from overwriting it. Best-effort by design —
+// a flaky or purged Livy only logs and leaves the row unarchived for a later terminal refresh to
+// retry, never failing the request that settled the status. Call sites run it via
+// `c.executionCtx.waitUntil(...)`, so the settle/response path is never blocked on Livy.
+async function archiveDriverLog(c: Ctx, target: ResolvedLivyTarget, rowId: string, batchId: number): Promise<void> {
+  const T = tables(c.env)
+  try {
+    const existing = await c.env.DB.prepare(`SELECT log_body FROM ${T.livy_batches} WHERE id = ?1`)
+      .bind(rowId)
+      .first<{ log_body: string | null }>()
+    if (existing?.log_body != null) return
+
+    const encoded = encodeURIComponent(String(batchId))
+    const first = await livyFetch(target, `/batches/${encoded}/log?from=0&size=${MAX_LOG_LINES}`)
+    if (!first.ok || first.status === 404) return
+    const data = first.data as { total?: number; log?: string[] } | null
+    if (!data || !Array.isArray(data.log)) return
+
+    const total = typeof data.total === 'number' ? data.total : data.log.length
+    let lines = data.log
+    if (total > MAX_LOG_LINES) {
+      const from = Math.max(0, total - MAX_LOG_LINES)
+      const tail = await livyFetch(target, `/batches/${encoded}/log?from=${from}&size=${MAX_LOG_LINES}`)
+      if (!tail.ok || tail.status === 404) return
+      const tailData = tail.data as { log?: string[] } | null
+      if (!tailData || !Array.isArray(tailData.log)) return
+      lines = tailData.log
+    }
+
+    const { lines: kept, truncated } = truncateLogTail(lines, MAX_LOG_BYTES, MAX_LOG_LINES)
+    await c.env.DB.prepare(
+      `UPDATE ${T.livy_batches} SET log_body = ?1, log_truncated = ?2, log_archived_at = ?3 WHERE id = ?4 AND log_body IS NULL`
+    )
+      .bind(kept.join('\n'), truncated ? 1 : 0, now(), rowId)
+      .run()
+  } catch (err) {
+    console.error(
+      `Failed to archive driver log for batch ${batchId}: ${err instanceof Error ? err.message : String(err)}`
+    )
+  }
 }
 
 // ── Batch job submission and monitoring ──────────────────────────────────────
@@ -529,8 +589,16 @@ livy.get('/:id/livy/batches', async (c) => {
         : await settleBatchStatus(
             c,
             row.id,
+            row.batch_id,
+            target,
             await livyFetch(target, `/batches/${encodeURIComponent(String(row.batch_id))}`)
           )
+      // Retry a failed archive for an already-terminal row that still lacks a body. The terminal
+      // branch above does not re-query Livy for state, so this is the only place a batch whose
+      // archive failed on first sight gets another chance.
+      if (isArchivableTerminalState(row.status) && row.log_body == null) {
+        c.executionCtx.waitUntil(archiveDriverLog(c, target, row.id, row.batch_id))
+      }
       return {
         id: row.id,
         batch_id: row.batch_id,
@@ -574,6 +642,8 @@ livy.get('/:id/livy/batches/:batchId', async (c) => {
     const d = res.data as Record<string, unknown>
     if (typeof d.state === 'string') {
       await writeStatusIfActive(c, batchRow.id, d.state)
+      if (isArchivableTerminalState(d.state))
+        c.executionCtx.waitUntil(archiveDriverLog(c, target, batchRow.id, batchIdNum))
     }
     // The Livy batch detail's own appId is untrustworthy in client mode; surface the registry value.
     return c.json({ ...d, appId: batchRow.app_id ?? null }, res.status as 200)
@@ -593,11 +663,26 @@ livy.get('/:id/livy/batches/:batchId/log', async (c) => {
 
   const T = tables(c.env)
   const batchRow = await c.env.DB.prepare(
-    `SELECT id FROM ${T.livy_batches} WHERE database_id = ?1 AND user_id = ?2 AND batch_id = ?3`
+    `SELECT id, status, log_body, log_truncated FROM ${T.livy_batches} WHERE database_id = ?1 AND user_id = ?2 AND batch_id = ?3`
   )
     .bind(target.databaseId, c.get('userId'), batchIdNum)
-    .first()
+    .first<{ id: string; status: string; log_body: string | null; log_truncated: number }>()
   if (!batchRow) return c.json({ error: 'Batch not found' }, 404)
+
+  // Archive-first read: a terminal batch whose driver log was already archived is served from
+  // Zeta's own copy, so the log stays readable after Livy restarts or purges the batch.
+  if (isTerminalLivyState(batchRow.status) && batchRow.log_body !== null) {
+    const log = batchRow.log_body.split('\n')
+    return c.json({
+      id: batchIdNum,
+      from: 0,
+      size: log.length,
+      total: log.length,
+      log,
+      truncated: batchRow.log_truncated === 1,
+      archived: true,
+    })
+  }
 
   const searchParams = new URLSearchParams()
   const from = c.req.query('from')
@@ -618,6 +703,9 @@ livy.get('/:id/livy/batches/:batchId/log', async (c) => {
     await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET app_id = ?1 WHERE id = ?2`).bind(appId, batchRow.id).run()
   }
 
+  if (res.ok) {
+    return c.json({ ...(res.data as Record<string, unknown>), truncated: false, archived: false }, res.status as 200)
+  }
   return c.json(res.data, res.status as 200)
 })
 
@@ -652,6 +740,7 @@ livy.delete('/:id/livy/batches/:batchId', async (c) => {
     return c.json(kill.data, 502)
   }
   await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET status = 'killed' WHERE id = ?1`).bind(batchRow.id).run()
+  c.executionCtx.waitUntil(archiveDriverLog(c, target, batchRow.id, batchIdNum))
 
   return c.json({ status: 'killed' })
 })

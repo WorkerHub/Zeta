@@ -357,5 +357,39 @@ export function getMigrations(env: Pick<Env, 'TABLE_PREFIX'>): Migration[] {
       name: 'schema_v10',
       sql: `ALTER TABLE ${T.livy_batches} ADD COLUMN app_id TEXT`,
     },
+    {
+      // Driver-log archive (log archiving): the driver text log is only held in Livy's memory, so a
+      // Livy restart loses old jobs' logs. Once a batch reaches a terminal state Zeta fetches the
+      // driver log and stores it here. `log_body` is the archived body (the tail when truncated);
+      // `log_truncated` marks a body that was cut to the storage cap (see lib/log-archive.ts);
+      // `log_archived_at` is the retention timestamp: the periodic cleanup clears `log_body` seven
+      // days after archiving and leaves the registration row intact. All three columns are
+      // nullable/defaulted so rows that predate the migration read as "not yet archived".
+      name: 'schema_v11',
+      sql: [
+        `ALTER TABLE ${T.livy_batches} ADD COLUMN log_body TEXT`,
+        `ALTER TABLE ${T.livy_batches} ADD COLUMN log_truncated INTEGER NOT NULL DEFAULT 0`,
+        `ALTER TABLE ${T.livy_batches} ADD COLUMN log_archived_at INTEGER`,
+      ].join(';\n'),
+    },
+    {
+      // waker 回调 executionId 幂等账本（tech-scheme §8 冻结契约，see lib/waker.ts）。平台重试同
+      // 一次执行带同一个 executionId，下游必须只跑一次：首次投递 claim 成功 → 跑业务 → complete；
+      // 业务失败 release 占位让重试重跑；重复投递直接回 2xx + 首次响应回放。`execution_id` 是
+      // 主键，认领的原子性由 `ON CONFLICT DO NOTHING` + `meta.changes` 保证。
+      name: 'schema_v12',
+      sql: [
+        `CREATE TABLE IF NOT EXISTS ${T.waker_executions} (
+          execution_id TEXT PRIMARY KEY,
+          job_id TEXT NOT NULL,
+          job_name TEXT NOT NULL,
+          scheduled_for INTEGER NOT NULL,
+          status TEXT NOT NULL,
+          response_json TEXT,
+          claimed_at INTEGER NOT NULL,
+          completed_at INTEGER
+        )`,
+      ].join(';\n'),
+    },
   ]
 }

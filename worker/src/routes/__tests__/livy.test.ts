@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getMigrations } from '../../lib/migrations'
+import { MAX_LOG_BYTES, MAX_LOG_LINES, pruneArchivedLogs, truncateLogTail } from '../../lib/log-archive'
 import { sealSecret } from '../../lib/secrets'
 import type { Env } from '../../types'
 import {
@@ -1368,5 +1369,141 @@ describe('normalizeMemory', () => {
     expect(normalizeMemory('1kb')).toBe('1k')
     expect(normalizeMemory('1024b')).toBe('1k')
     expect(normalizeMemory('1b')).toBe('1b')
+  })
+})
+
+describe('Driver-log archive', () => {
+  it('archives the terminal batch log verbatim and serves it from the archive without hitting Livy', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    await env.DB.prepare(`
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status)
+      VALUES ('b1', ?1, 200, 'u1', 'hdfs:///app.jar', NULL, 100, 'running')
+    `)
+      .bind(sparkDbId)
+      .run()
+
+    const logLines = ['line-1', 'line-2', 'line-3']
+    mockFetchHandler = (url) => {
+      if (url === `${LIVY_URL}/batches/200`) {
+        return new Response(JSON.stringify({ id: 200, state: 'success' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (url === `${LIVY_URL}/batches/200/log?from=0&size=${MAX_LOG_LINES}`) {
+        return new Response(JSON.stringify({ id: 200, from: 0, size: 3, total: 3, log: logLines }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+
+    const listRes = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches`, {
+      headers: await bearer(env, 'u1', 'member'),
+    })
+    expect(listRes.status).toBe(200)
+
+    const row = await env.DB.prepare(
+      'SELECT status, log_body, log_truncated, log_archived_at FROM livy_batches WHERE id = ?1'
+    )
+      .bind('b1')
+      .first<{ status: string; log_body: string | null; log_truncated: number; log_archived_at: number | null }>()
+    expect(row?.status).toBe('success')
+    expect(row?.log_body).toBe(logLines.join('\n'))
+    expect(row?.log_truncated).toBe(0)
+    expect(row?.log_archived_at).toEqual(expect.any(Number))
+
+    // A later log read must come from the archive: no Livy log call, and the body is verbatim.
+    let livyLogCalls = 0
+    mockFetchHandler = (url) => {
+      if (url.includes('/log')) livyLogCalls++
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+    const logRes = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches/200/log`, {
+      headers: await bearer(env, 'u1', 'member'),
+    })
+    expect(logRes.status).toBe(200)
+    expect(await logRes.json()).toEqual({
+      id: 200,
+      from: 0,
+      size: 3,
+      total: 3,
+      log: logLines,
+      truncated: false,
+      archived: true,
+    })
+    expect(livyLogCalls).toBe(0)
+  })
+
+  it('keeps reading live from Livy for a non-terminal batch', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    await env.DB.prepare(`
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status)
+      VALUES ('b1', ?1, 201, 'u1', 'hdfs:///app.jar', NULL, 100, 'running')
+    `)
+      .bind(sparkDbId)
+      .run()
+
+    mockFetchHandler = (url) => {
+      if (url === `${LIVY_URL}/batches/201/log`) {
+        return new Response(JSON.stringify({ id: 201, from: 0, size: 1, total: 1, log: ['live'] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+
+    const logRes = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches/201/log`, {
+      headers: await bearer(env, 'u1', 'member'),
+    })
+    expect(logRes.status).toBe(200)
+    expect(await logRes.json()).toMatchObject({ id: 201, log: ['live'], archived: false, truncated: false })
+  })
+
+  it('truncates the tail by line and byte caps, keeping whole lines', () => {
+    const lines = Array.from({ length: 20 }, (_, i) => `line-${i}`)
+    const lineCapped = truncateLogTail(lines, MAX_LOG_BYTES, 5)
+    expect(lineCapped.lines).toEqual(['line-15', 'line-16', 'line-17', 'line-18', 'line-19'])
+    expect(lineCapped.truncated).toBe(true)
+
+    const big = Array.from({ length: 10 }, () => 'x'.repeat(100))
+    const byteCapped = truncateLogTail(big, 350, 10)
+    // joined with \n: 3 lines are 302 bytes, 4 lines are 403 bytes — the byte cap keeps 3.
+    expect(byteCapped.lines).toHaveLength(3)
+    expect(byteCapped.truncated).toBe(true)
+
+    expect(truncateLogTail(['only'], 10, 10)).toEqual({ lines: ['only'], truncated: false })
+    expect(truncateLogTail([], 10, 10)).toEqual({ lines: [], truncated: false })
+  })
+
+  it('pruneArchivedLogs clears only expired bodies, keeping rows and their status/app_id', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    const nowSec = Math.floor(Date.now() / 1000)
+    const old = nowSec - 8 * 24 * 60 * 60
+    await env.DB.prepare(`
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status, app_id, log_body, log_truncated, log_archived_at)
+      VALUES ('old', ?1, 300, 'u1', 'f', NULL, 100, 'success', 'app-old', 'body-old', 0, ?2),
+             ('fresh', ?1, 301, 'u1', 'f', NULL, 100, 'success', 'app-fresh', 'body-fresh', 0, ?3)
+    `)
+      .bind(sparkDbId, old, nowSec)
+      .run()
+
+    await pruneArchivedLogs(env)
+
+    const rows = await env.DB.prepare(
+      'SELECT id, status, app_id, log_body, log_truncated FROM livy_batches ORDER BY id'
+    ).all<{
+      id: string
+      status: string
+      app_id: string | null
+      log_body: string | null
+      log_truncated: number
+    }>()
+    expect(rows.results).toEqual([
+      { id: 'fresh', status: 'success', app_id: 'app-fresh', log_body: 'body-fresh', log_truncated: 0 },
+      { id: 'old', status: 'success', app_id: 'app-old', log_body: null, log_truncated: 0 },
+    ])
   })
 })

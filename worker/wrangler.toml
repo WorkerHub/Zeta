@@ -11,6 +11,9 @@ ZETA_APP_DB_ID = "ZETA_APP_DB_ID_PLACEHOLDER"
 ALLOW_APP_DB_AS_TARGET = "ALLOW_APP_DB_AS_TARGET_PLACEHOLDER"
 LIVY_JARS_DIR = "LIVY_JARS_DIR_PLACEHOLDER"
 
+[triggers]
+crons = []
+
 [assets]
 directory = "../web/dist"
 binding = "ASSETS"
