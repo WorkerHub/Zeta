@@ -61,7 +61,7 @@ describe('SparkJobsPage', () => {
           batch_id: 1,
           file: 'https://example.com/app.jar',
           class_name: 'org.example.Main',
-          created_at: 1700000000000,
+          created_at: 1700000000,
           state: 'running',
           appId: 'app-1',
         },
@@ -83,6 +83,7 @@ describe('SparkJobsPage', () => {
 
     expect(screen.getByText('https://example.com/app.jar')).toBeDefined()
     expect(screen.getByText('running')).toBeDefined()
+    expect(screen.getByText(/2023/)).toBeDefined()
 
     fireEvent.click(screen.getByRole('button', { name: /Driver Log/i }))
 
@@ -104,7 +105,7 @@ describe('SparkJobsPage', () => {
           batch_id: 1,
           file: 'task.jar',
           class_name: null,
-          created_at: 1700000000000,
+          created_at: 1700000000,
           state: 'running',
           appId: 'app-1',
         },
@@ -135,7 +136,7 @@ describe('SparkJobSubmitPage', () => {
       batch_id: 2,
       file: 'https://example.com/job.jar',
       class_name: 'org.example.Job',
-      created_at: 1700000001000,
+      created_at: 1700000001,
       state: 'starting',
       appId: null,
     })
@@ -250,7 +251,7 @@ describe('SparkJobSubmitPage', () => {
           batch_id: 1,
           file: 'task.jar',
           class_name: null,
-          created_at: 1700000000000,
+          created_at: 1700000000,
           state: 'running',
           appId: 'app-1',
         },

@@ -130,7 +130,7 @@ export default function SparkJobsPage() {
                     <Fragment key={batch.id}>
                       <tr className="hover:bg-ink-50/60">
                         <td className="py-2 px-3 text-ink-500 whitespace-nowrap">
-                          {new Date(batch.created_at).toLocaleString()}
+                          {new Date(batch.created_at * 1000).toLocaleString()}
                         </td>
                         <td className="py-2 px-3 font-mono text-ink-900 truncate max-w-[280px]" title={batch.file}>
                           {batch.file}
