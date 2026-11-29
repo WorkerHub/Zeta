@@ -1,8 +1,8 @@
 import { Hono } from 'hono'
-import type { Env, Variables } from '../types'
-import { getSetting } from '../lib/db'
 import { checkSetupRateLimit } from '../lib/auth'
+import { getSetting } from '../lib/db'
 import { runSetup } from '../lib/setup'
+import type { Env, Variables } from '../types'
 
 const setup = new Hono<{ Bindings: Env; Variables: Variables }>()
 
@@ -41,7 +41,11 @@ setup.get('/state', async (c) => {
 // The old GET /api/setup/:secret form put the secret in the URL (history, logs, Referer).
 // It never initialises anything now; it only points callers at the POST form.
 setup.get('/*', (c) =>
-  c.json({ error: 'Use POST /api/setup with a JSON body {"secret": "<SETUP_SECRET>"}.' }, 405, { Allow: 'POST' })
+  c.json(
+    { error: 'Use POST /api/setup with the X-Setup-Secret header (or JSON body {"secret": "<SETUP_SECRET>"}).' },
+    405,
+    { Allow: 'POST' }
+  )
 )
 
 // ── POST /api/setup ───────────────────────────────────────────────────────────
@@ -61,11 +65,23 @@ setup.post('/', async (c) => {
   if (!expected || expected.trim() === '') {
     return c.json({ error: 'SETUP_SECRET is not configured on this Worker.' }, 500)
   }
-  const body = await c.req.json<{ secret?: unknown }>().catch(() => null)
-  if (typeof body?.secret !== 'string' || !body.secret) {
-    return c.json({ error: 'A JSON body {"secret": "<SETUP_SECRET>"} is required.' }, 400)
+
+  // The deploy auto-upgrade step (§9.4) is the standard caller and passes the secret in the
+  // X-Setup-Secret header, so it never lands in a URL, a body log or a Referer. The JSON body form
+  // is kept only for the browser /setup page, which predates the header contract.
+  const headerSecret = c.req.header('X-Setup-Secret')
+  let provided: string | undefined = headerSecret?.length ? headerSecret : undefined
+  if (provided === undefined) {
+    const body = await c.req.json<{ secret?: unknown }>().catch(() => null)
+    if (typeof body?.secret !== 'string' || !body.secret) {
+      return c.json(
+        { error: 'A setup secret is required (X-Setup-Secret header, or JSON body {"secret":"<SETUP_SECRET>"}).' },
+        400
+      )
+    }
+    provided = body.secret
   }
-  if (!(await secretsMatch(body.secret, expected))) {
+  if (!(await secretsMatch(provided, expected))) {
     return c.json({ error: 'Invalid setup secret.' }, 403)
   }
 
