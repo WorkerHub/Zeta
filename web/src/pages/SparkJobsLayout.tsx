@@ -1,5 +1,5 @@
 import { ArrowLeft, List, Play } from 'lucide-react'
-import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Link, Outlet, useLocation, useParams } from 'react-router-dom'
 import Logo from '../components/Logo'
 import { useLocale } from '../hooks/useLocale'
 
@@ -11,7 +11,6 @@ import { useLocale } from '../hooks/useLocale'
 export default function SparkJobsLayout() {
   const loc = useLocation()
   const { id } = useParams<{ id: string }>()
-  const navigate = useNavigate()
   const { t } = useLocale()
 
   const nav = [
@@ -44,14 +43,13 @@ export default function SparkJobsLayout() {
           ))}
         </nav>
         <div className="border-t border-ink-200 p-2">
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
+          <Link
+            to="/query"
             className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-body transition-colors duration-(--duration-base) text-ink-500 hover:bg-ink-100 hover:text-ink-900"
           >
             <ArrowLeft size={15} />
-            {t('livy.back')}
-          </button>
+            {t('admin.back_to_query')}
+          </Link>
         </div>
       </aside>
 
