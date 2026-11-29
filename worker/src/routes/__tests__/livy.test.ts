@@ -109,13 +109,13 @@ async function createTestEnv(): Promise<{ env: Env; sparkDbId: string; noLivyDbI
 describe('Livy route guards & auth', () => {
   it('rejects unauthenticated requests with 401', async () => {
     const { env, sparkDbId } = await createTestEnv()
-    const res = await callWorker(env, `/api/databases/${sparkDbId}/livy/sessions`, { method: 'POST' })
+    const res = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches`, { method: 'POST' })
     expect(res.status).toBe(401)
   })
 
   it('rejects users without database permissions with 403', async () => {
     const { env, sparkDbId } = await createTestEnv()
-    const res = await callWorker(env, `/api/databases/${sparkDbId}/livy/sessions`, {
+    const res = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches`, {
       method: 'POST',
       headers: await bearer(env, 'u2', 'member'), // u2 has no permission
     })
@@ -124,7 +124,7 @@ describe('Livy route guards & auth', () => {
 
   it('rejects non-existent database with 404', async () => {
     const { env } = await createTestEnv()
-    const res = await callWorker(env, '/api/databases/non-existent/livy/sessions', {
+    const res = await callWorker(env, '/api/databases/non-existent/livy/batches', {
       method: 'POST',
       headers: await bearer(env, 'a1', 'admin'),
     })
@@ -133,7 +133,7 @@ describe('Livy route guards & auth', () => {
 
   it('rejects non-Spark database with 400', async () => {
     const { env, sqliteDbId } = await createTestEnv()
-    const res = await callWorker(env, `/api/databases/${sqliteDbId}/livy/sessions`, {
+    const res = await callWorker(env, `/api/databases/${sqliteDbId}/livy/batches`, {
       method: 'POST',
       headers: await bearer(env, 'u1', 'member'),
     })
@@ -143,7 +143,7 @@ describe('Livy route guards & auth', () => {
 
   it('rejects Spark database without Livy configured with 400', async () => {
     const { env, noLivyDbId } = await createTestEnv()
-    const res = await callWorker(env, `/api/databases/${noLivyDbId}/livy/sessions`, {
+    const res = await callWorker(env, `/api/databases/${noLivyDbId}/livy/batches`, {
       method: 'POST',
       headers: await bearer(env, 'u1', 'member'),
     })
@@ -151,91 +151,33 @@ describe('Livy route guards & auth', () => {
     expect(((await res.json()) as { error: string }).error).toContain('not configured')
   })
 
-  it('rejects read-only users with 403 on write-class operations (blocking-1)', async () => {
+  it('rejects read-only users with 403 on POST /batches (write-class)', async () => {
     const { env, sparkDbId } = await createTestEnv()
     const readerHeaders = await bearer(env, 'u3', 'member')
-
-    // POST /sessions requires >= write
-    const postSession = await callWorker(
-      env,
-      `/api/databases/${sparkDbId}/livy/sessions`,
-      postJson({ kind: 'spark' }, { headers: readerHeaders })
-    )
-    expect(postSession.status).toBe(403)
-    expect(((await postSession.json()) as { error: string }).error).toBe('Access denied')
-
-    // DELETE /sessions/:sessionId requires >= write
-    const delSession = await callWorker(env, `/api/databases/${sparkDbId}/livy/sessions/1`, {
-      method: 'DELETE',
-      headers: readerHeaders,
-    })
-    expect(delSession.status).toBe(403)
-    expect(((await delSession.json()) as { error: string }).error).toBe('Access denied')
-
-    // POST /sessions/:sessionId/statements requires >= write
-    const postStatement = await callWorker(
-      env,
-      `/api/databases/${sparkDbId}/livy/sessions/1/statements`,
-      postJson({ code: '1 + 1' }, { headers: readerHeaders })
-    )
-    expect(postStatement.status).toBe(403)
-    expect(((await postStatement.json()) as { error: string }).error).toBe('Access denied')
-
-    // POST /batches requires >= write
-    const postBatch = await callWorker(
+    const res = await callWorker(
       env,
       `/api/databases/${sparkDbId}/livy/batches`,
       postJson({ file: 'hdfs:///app.jar' }, { headers: readerHeaders })
     )
-    expect(postBatch.status).toBe(403)
-    expect(((await postBatch.json()) as { error: string }).error).toBe('Access denied')
+    expect(res.status).toBe(403)
+    expect(((await res.json()) as { error: string }).error).toBe('Access denied')
   })
 
-  it('allows read-only users on read-class operations (blocking-1)', async () => {
+  it('allows read-only users on GET /batches (read-class)', async () => {
     const { env, sparkDbId } = await createTestEnv()
     const readerHeaders = await bearer(env, 'u3', 'member')
-
-    mockFetchHandler = (url) => {
-      if (url === `${LIVY_URL}/sessions/1`) {
-        return new Response(JSON.stringify({ id: 1, state: 'idle' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      }
-      if (url === `${LIVY_URL}/sessions/1/statements/10`) {
-        return new Response(JSON.stringify({ id: 10, state: 'available', output: { status: 'ok' } }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      }
-      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
-    }
-
-    // GET /sessions/:sessionId
-    const getSession = await callWorker(env, `/api/databases/${sparkDbId}/livy/sessions/1`, {
+    const res = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches`, {
       headers: readerHeaders,
     })
-    expect(getSession.status).toBe(200)
-
-    // GET /sessions/:sessionId/statements/:statementId
-    const getStatement = await callWorker(env, `/api/databases/${sparkDbId}/livy/sessions/1/statements/10`, {
-      headers: readerHeaders,
-    })
-    expect(getStatement.status).toBe(200)
-
-    // GET /batches
-    const getBatches = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches`, {
-      headers: readerHeaders,
-    })
-    expect(getBatches.status).toBe(200)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ results: [] })
   })
 
-  it('allows admin on write-class operations without explicit user_database_permissions', async () => {
+  it('allows admin on POST /batches without explicit user_database_permissions', async () => {
     const { env, sparkDbId } = await createTestEnv()
     const adminHeaders = await bearer(env, 'a1', 'admin')
-
     mockFetchHandler = (url) => {
-      if (url === `${LIVY_URL}/sessions`) {
+      if (url === `${LIVY_URL}/batches`) {
         return new Response(JSON.stringify({ id: 99, state: 'starting' }), {
           status: 201,
           headers: { 'Content-Type': 'application/json' },
@@ -246,178 +188,10 @@ describe('Livy route guards & auth', () => {
 
     const res = await callWorker(
       env,
-      `/api/databases/${sparkDbId}/livy/sessions`,
-      postJson({ kind: 'spark' }, { headers: adminHeaders })
+      `/api/databases/${sparkDbId}/livy/batches`,
+      postJson({ file: 'hdfs:///app.jar' }, { headers: adminHeaders })
     )
     expect(res.status).toBe(201)
-  })
-})
-
-describe('Livy Sessions API', () => {
-  it('POST /sessions forwards request with fixed metastore conf and bearer token', async () => {
-    const { env, sparkDbId } = await createTestEnv()
-    mockFetchHandler = (url) => {
-      if (url === `${LIVY_URL}/sessions`) {
-        return new Response(
-          JSON.stringify({ id: 1, state: 'starting', kind: 'spark', appId: null, log: ['log line 1'] }),
-          { status: 201, headers: { 'Content-Type': 'application/json' } }
-        )
-      }
-      return new Response('Not found', { status: 404 })
-    }
-
-    const res = await callWorker(
-      env,
-      `/api/databases/${sparkDbId}/livy/sessions`,
-      postJson({ kind: 'pyspark' }, { headers: await bearer(env, 'u1', 'member') })
-    )
-
-    expect(res.status).toBe(201)
-    const json = await res.json()
-    expect(json).toMatchObject({ id: 1, state: 'starting', kind: 'spark' })
-
-    expect(capturedCalls).toHaveLength(1)
-    const call = capturedCalls[0]!
-    expect(call.url).toBe(`${LIVY_URL}/sessions`)
-    expect(call.method).toBe('POST')
-    expect(call.headers.authorization).toBe(`Bearer ${LIVY_TOKEN}`)
-    expect(call.body).toEqual({
-      kind: 'pyspark',
-      conf: {
-        'spark.hadoop.hive.metastore.schema.verification': 'false',
-      },
-    })
-  })
-
-  it('POST /sessions validates kind against whitelist (spark|pyspark|sql) returning 400 on invalid kind', async () => {
-    const { env, sparkDbId } = await createTestEnv()
-    const res = await callWorker(
-      env,
-      `/api/databases/${sparkDbId}/livy/sessions`,
-      postJson({ kind: 'python' }, { headers: await bearer(env, 'u1', 'member') })
-    )
-    expect(res.status).toBe(400)
-    expect(((await res.json()) as { error: string }).error).toContain('Invalid kind')
-  })
-
-  it('GET /sessions/:sessionId returns session status or 404', async () => {
-    const { env, sparkDbId } = await createTestEnv()
-    mockFetchHandler = (url) => {
-      if (url === `${LIVY_URL}/sessions/1`) {
-        return new Response(JSON.stringify({ id: 1, state: 'idle', kind: 'spark', appId: 'app-001', log: [] }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      }
-      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
-    }
-
-    const okRes = await callWorker(env, `/api/databases/${sparkDbId}/livy/sessions/1`, {
-      headers: await bearer(env, 'u1', 'member'),
-    })
-    expect(okRes.status).toBe(200)
-    expect(await okRes.json()).toMatchObject({ id: 1, state: 'idle', appId: 'app-001' })
-
-    const notFoundRes = await callWorker(env, `/api/databases/${sparkDbId}/livy/sessions/999`, {
-      headers: await bearer(env, 'u1', 'member'),
-    })
-    expect(notFoundRes.status).toBe(404)
-    expect(await notFoundRes.json()).toMatchObject({ error: 'Session not found' })
-  })
-
-  it('DELETE /sessions/:sessionId deletes session or returns 404', async () => {
-    const { env, sparkDbId } = await createTestEnv()
-    mockFetchHandler = (url, init) => {
-      if (url === `${LIVY_URL}/sessions/1` && init?.method === 'DELETE') {
-        return new Response(JSON.stringify({ msg: 'deleted' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      }
-      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
-    }
-
-    const okRes = await callWorker(env, `/api/databases/${sparkDbId}/livy/sessions/1`, {
-      method: 'DELETE',
-      headers: await bearer(env, 'u1', 'member'),
-    })
-    expect(okRes.status).toBe(200)
-    expect(await okRes.json()).toMatchObject({ message: 'Deleted' })
-
-    const notFoundRes = await callWorker(env, `/api/databases/${sparkDbId}/livy/sessions/999`, {
-      method: 'DELETE',
-      headers: await bearer(env, 'u1', 'member'),
-    })
-    expect(notFoundRes.status).toBe(404)
-  })
-})
-
-describe('Livy Statements API', () => {
-  it('POST /sessions/:sessionId/statements validates code and forwards execution', async () => {
-    const { env, sparkDbId } = await createTestEnv()
-    mockFetchHandler = (url) => {
-      if (url === `${LIVY_URL}/sessions/1/statements`) {
-        return new Response(JSON.stringify({ id: 10, code: '1 + 1', state: 'running', output: null, progress: 0 }), {
-          status: 201,
-          headers: { 'Content-Type': 'application/json' },
-        })
-      }
-      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
-    }
-
-    // Missing code
-    const badRes = await callWorker(
-      env,
-      `/api/databases/${sparkDbId}/livy/sessions/1/statements`,
-      postJson({}, { headers: await bearer(env, 'u1', 'member') })
-    )
-    expect(badRes.status).toBe(400)
-
-    // Invalid kind
-    const badKindRes = await callWorker(
-      env,
-      `/api/databases/${sparkDbId}/livy/sessions/1/statements`,
-      postJson({ code: 'val x = 1', kind: 'scala' }, { headers: await bearer(env, 'u1', 'member') })
-    )
-    expect(badKindRes.status).toBe(400)
-    expect(((await badKindRes.json()) as { error: string }).error).toContain('Invalid kind')
-
-    // Valid code
-    const okRes = await callWorker(
-      env,
-      `/api/databases/${sparkDbId}/livy/sessions/1/statements`,
-      postJson({ code: '1 + 1' }, { headers: await bearer(env, 'u1', 'member') })
-    )
-    expect(okRes.status).toBe(201)
-    expect(await okRes.json()).toMatchObject({ id: 10, state: 'running' })
-    expect(capturedCalls[capturedCalls.length - 1]!.body).toEqual({ code: '1 + 1' })
-  })
-
-  it('GET /sessions/:sessionId/statements/:statementId returns statement status and output', async () => {
-    const { env, sparkDbId } = await createTestEnv()
-    mockFetchHandler = (url) => {
-      if (url === `${LIVY_URL}/sessions/1/statements/10`) {
-        return new Response(
-          JSON.stringify({
-            id: 10,
-            code: '1 + 1',
-            state: 'available',
-            output: { status: 'ok', execution_count: 1, data: { 'text/plain': '2' } },
-            progress: 1,
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        )
-      }
-      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
-    }
-
-    const res = await callWorker(env, `/api/databases/${sparkDbId}/livy/sessions/1/statements/10`, {
-      headers: await bearer(env, 'u1', 'member'),
-    })
-    expect(res.status).toBe(200)
-    const json = (await res.json()) as { state: string; output: { status: string; data: Record<string, string> } }
-    expect(json.state).toBe('available')
-    expect(json.output.data['text/plain']).toBe('2')
   })
 })
 
@@ -486,6 +260,53 @@ describe('Livy Batches API', () => {
     })
   })
 
+  it('POST /batches coerces a string args value into a single-element array', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    mockFetchHandler = (url) => {
+      if (url === `${LIVY_URL}/batches`) {
+        return new Response(JSON.stringify({ id: 7, state: 'starting' }), {
+          status: 201,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+
+    const res = await callWorker(
+      env,
+      `/api/databases/${sparkDbId}/livy/batches`,
+      postJson(
+        { file: 'hdfs:///app.jar', className: 'Main', args: '--date=2026-11-28' },
+        { headers: await bearer(env, 'u1', 'member') }
+      )
+    )
+    expect(res.status).toBe(201)
+    expect(capturedCalls[capturedCalls.length - 1]!.body).toMatchObject({
+      file: 'hdfs:///app.jar',
+      className: 'Main',
+      args: ['--date=2026-11-28'],
+    })
+  })
+
+  it('POST /batches does not write the registry when upstream rejects the submission', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    mockFetchHandler = () =>
+      new Response(JSON.stringify({ error: 'bad jar' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      })
+
+    const res = await callWorker(
+      env,
+      `/api/databases/${sparkDbId}/livy/batches`,
+      postJson({ file: 'hdfs:///bad.jar' }, { headers: await bearer(env, 'u1', 'member') })
+    )
+    expect(res.status).toBe(400)
+
+    const rows = await env.DB.prepare('SELECT * FROM livy_batches').all<Record<string, unknown>>()
+    expect(rows.results).toHaveLength(0)
+  })
+
   it('GET /batches lists jobs from table with live status queried from Livy', async () => {
     const { env, sparkDbId } = await createTestEnv()
     // Seed 2 batches for u1
@@ -506,7 +327,7 @@ describe('Livy Batches API', () => {
       }
       if (url === `${LIVY_URL}/batches/101`) {
         // 101 was pruned by Livy
-        return new Response('Session 101 not found', { status: 404, headers: { 'Content-Type': 'text/plain' } })
+        return new Response('Batch 101 not found', { status: 404, headers: { 'Content-Type': 'text/plain' } })
       }
       return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
     }
@@ -533,6 +354,16 @@ describe('Livy Batches API', () => {
       state: 'unknown',
       appId: null,
     })
+  })
+
+  it('GET /batches returns an empty list when no jobs have been submitted', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    const res = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches`, {
+      headers: await bearer(env, 'u1', 'member'),
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ results: [] })
+    expect(capturedCalls).toHaveLength(0)
   })
 
   it('GET /batches/:batchId and GET /batches/:batchId/log forward to Livy', async () => {
@@ -572,6 +403,25 @@ describe('Livy Batches API', () => {
     })
     expect(logRes.status).toBe(200)
     expect(await logRes.json()).toMatchObject({ id: 42, from: 10, log: ['line 10', 'line 11'] })
+  })
+
+  it('GET /batches/:batchId returns 404 when Livy no longer knows the batch', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    await env.DB.prepare(`
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at)
+      VALUES ('b42', ?1, 42, 'u1', 'hdfs:///app42.jar', NULL, 100)
+    `)
+      .bind(sparkDbId)
+      .run()
+
+    mockFetchHandler = () =>
+      new Response('Batch 42 not found', { status: 404, headers: { 'Content-Type': 'text/plain' } })
+
+    const res = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches/42`, {
+      headers: await bearer(env, 'u1', 'member'),
+    })
+    expect(res.status).toBe(404)
+    expect(((await res.json()) as { error: string }).error).toBe('Batch not found')
   })
 
   it('enforces batch ownership on GET /batches/:batchId and GET /batches/:batchId/log (S1 IDOR defense)', async () => {
@@ -643,33 +493,6 @@ describe('Livy Batches API', () => {
     }
     expect(capturedCalls).toHaveLength(0)
   })
-
-  it('encodes path parameters before forwarding to upstream Livy (N3)', async () => {
-    const { env, sparkDbId } = await createTestEnv()
-    // Seed batch with id 99 for u1
-    await env.DB.prepare(`
-      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at)
-      VALUES ('b99', ?1, 99, 'u1', 'hdfs:///app99.jar', NULL, 100)
-    `)
-      .bind(sparkDbId)
-      .run()
-
-    mockFetchHandler = () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
-
-    await callWorker(env, `/api/databases/${sparkDbId}/livy/sessions/${encodeURIComponent('sess/1')}`, {
-      headers: await bearer(env, 'u1', 'member'),
-    })
-    expect(capturedCalls[capturedCalls.length - 1]!.url).toBe(`${LIVY_URL}/sessions/sess%2F1`)
-
-    await callWorker(
-      env,
-      `/api/databases/${sparkDbId}/livy/sessions/${encodeURIComponent('sess/1')}/statements/${encodeURIComponent('stmt#2')}`,
-      {
-        headers: await bearer(env, 'u1', 'member'),
-      }
-    )
-    expect(capturedCalls[capturedCalls.length - 1]!.url).toBe(`${LIVY_URL}/sessions/sess%2F1/statements/stmt%232`)
-  })
 })
 
 describe('Livy error handling and credential safety', () => {
@@ -681,8 +504,8 @@ describe('Livy error handling and credential safety', () => {
 
     const res = await callWorker(
       env,
-      `/api/databases/${sparkDbId}/livy/sessions`,
-      postJson({}, { headers: await bearer(env, 'u1', 'member') })
+      `/api/databases/${sparkDbId}/livy/batches`,
+      postJson({ file: 'hdfs:///app.jar' }, { headers: await bearer(env, 'u1', 'member') })
     )
     expect(res.status).toBe(502)
     const text = await res.text()
@@ -704,8 +527,8 @@ describe('Livy error handling and credential safety', () => {
 
     const res500 = await callWorker(
       env,
-      `/api/databases/${sparkDbId}/livy/sessions`,
-      postJson({ kind: 'spark' }, { headers: u1Headers })
+      `/api/databases/${sparkDbId}/livy/batches`,
+      postJson({ file: 'hdfs:///app.jar' }, { headers: u1Headers })
     )
     expect(res500.status).toBe(500)
     const json500 = (await res500.json()) as { error: string }
