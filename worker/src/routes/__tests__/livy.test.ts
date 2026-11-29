@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getMigrations } from '../../lib/migrations'
 import { sealSecret } from '../../lib/secrets'
 import type { Env } from '../../types'
-import { DEFAULT_LIVY_JARS_DIR, extractAppIdFromDriverLog, livyJarsDir, resolveSparkFile } from '../livy'
+import {
+  DEFAULT_LIVY_JARS_DIR,
+  extractAppIdFromDriverLog,
+  livyJarsDir,
+  normalizeMemory,
+  resolveSparkFile,
+} from '../livy'
 import { bearer, callWorker, fakeEnv, postJson } from './fakes'
 import { sqliteD1 } from './sqlite-d1'
 
@@ -248,8 +254,8 @@ describe('Livy Batches API', () => {
         'spark.hadoop.hive.metastore.schema.verification': 'false',
         'spark.cores.max': '2',
       },
-      driverMemory: '1g',
-      executorMemory: '1g',
+      driverMemory: '1024m',
+      executorMemory: '1024m',
     })
 
     // Verify database row was inserted into livy_batches
@@ -695,8 +701,8 @@ describe('Livy Batches API', () => {
       files: ['hdfs:///data/input.csv'],
       pyFiles: ['hdfs:///py/helper.py'],
       archives: ['hdfs:///arch/extra.zip'],
-      driverMemory: '1g',
-      executorMemory: '1g',
+      driverMemory: '1024m',
+      executorMemory: '1024m',
     })
   })
 
@@ -732,7 +738,7 @@ describe('Livy Batches API', () => {
       postJson({ file: 'hdfs:///app.jar', executorMemory: '1.5g' }, { headers: u1Headers })
     )
     expect(okRes.status).toBe(201)
-    expect(capturedCalls[capturedCalls.length - 1]!.body).toMatchObject({ executorMemory: '1.5g' })
+    expect(capturedCalls[capturedCalls.length - 1]!.body).toMatchObject({ executorMemory: '1536m' })
   })
 
   it('POST /batches rejects malformed driverMemory/executorMemory', async () => {
@@ -1292,5 +1298,27 @@ describe('resolveSparkFile / livyJarsDir', () => {
     expect(livyJarsDir({ LIVY_JARS_DIR: '' } as Env)).toBe(DEFAULT_LIVY_JARS_DIR)
     expect(livyJarsDir({ LIVY_JARS_DIR: '   ' } as Env)).toBe(DEFAULT_LIVY_JARS_DIR)
     expect(livyJarsDir({ LIVY_JARS_DIR: '/team/jars' } as Env)).toBe('/team/jars')
+  })
+})
+
+describe('normalizeMemory', () => {
+  it('scales decimal sizes down to a whole integer unit', () => {
+    expect(normalizeMemory('1.5g')).toBe('1536m')
+    expect(normalizeMemory('1.5gb')).toBe('1536m')
+    expect(normalizeMemory('0.5g')).toBe('512m')
+  })
+
+  it('normalises whole values to integer MB', () => {
+    expect(normalizeMemory('1g')).toBe('1024m')
+    expect(normalizeMemory('1536m')).toBe('1536m')
+    expect(normalizeMemory('512m')).toBe('512m')
+    expect(normalizeMemory('1t')).toBe('1048576m')
+  })
+
+  it('preserves sub-megabyte sizes as integer KB or bytes', () => {
+    expect(normalizeMemory('512k')).toBe('512k')
+    expect(normalizeMemory('1kb')).toBe('1k')
+    expect(normalizeMemory('1024b')).toBe('1k')
+    expect(normalizeMemory('1b')).toBe('1b')
   })
 })
