@@ -148,7 +148,7 @@ export interface ConnectionPatch {
   livy_platform_token?: string
   history_url?: string
   history_platform_token?: string
-  worker_url?: string
+  worker_ui_url?: string
 }
 
 /**
@@ -197,7 +197,7 @@ export function connectionPatch(kind: ConnectionKind, values: ConnectionValues):
   }
 
   if (workerTouched && values.workerUrl) {
-    result.worker_url = values.workerUrl.trim()
+    result.worker_ui_url = values.workerUrl.trim()
   }
 
   return result

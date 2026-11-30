@@ -509,7 +509,7 @@ describe('connectionPatch', () => {
       connection_url: 'https://spark.example.com',
       platform_token: 'p',
       app_token: 'a',
-      worker_url: 'https://worker-ui.example.com/?_token=t',
+      worker_ui_url: 'https://worker-ui.example.com/?_token=t',
     })
   })
 
@@ -522,7 +522,7 @@ describe('connectionPatch', () => {
         workerUrl: 'https://worker-ui.example.com/?_token=t',
       })
     ).toEqual({
-      worker_url: 'https://worker-ui.example.com/?_token=t',
+      worker_ui_url: 'https://worker-ui.example.com/?_token=t',
     })
   })
 })

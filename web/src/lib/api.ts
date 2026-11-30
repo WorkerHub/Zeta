@@ -511,7 +511,7 @@ export const adminApi = {
     livy_platform_token?: string
     history_url?: string
     history_platform_token?: string
-    worker_url?: string
+    worker_ui_url?: string
     cf_database_id?: string
     name?: string
     description?: string
@@ -534,7 +534,7 @@ export const adminApi = {
       livy_platform_token?: string
       history_url?: string
       history_platform_token?: string
-      worker_url?: string
+      worker_ui_url?: string
     }
   ) => apiFetch<{ message: string }>(`/admin/databases/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteDatabase: (id: string) => apiFetch<{ message: string }>(`/admin/databases/${id}`, { method: 'DELETE' }),
