@@ -13,10 +13,6 @@ const PLACEHOLDERS = [
   ['KV_NAMESPACE_ID_PLACEHOLDER', 'KV_NAMESPACE_ID'],
   ['CF_ACCOUNT_ID_PLACEHOLDER', 'CLOUDFLARE_ACCOUNT_ID'],
   ['ZETA_APP_DB_ID_PLACEHOLDER', 'D1_DATABASE_ID'],
-  // R2 bucket name is a GitHub Secret (resource ID), injected into both [[r2_buckets]] and
-  // [vars] R2_JAR_BUCKET so the runtime can build S3 SigV4 presigned URLs (see lib/r2-presign.ts).
-  ['R2_BUCKET_NAME_PLACEHOLDER', 'R2_JAR_BUCKET'],
-  ['R2_JAR_BUCKET_VAR_PLACEHOLDER', 'R2_JAR_BUCKET'],
 ]
 
 // Optional placeholders never fail the build: an unset or blank GitHub repo Variable is
@@ -29,6 +25,12 @@ const PLACEHOLDERS = [
 const OPTIONAL_PLACEHOLDERS = [
   ['ALLOW_APP_DB_AS_TARGET_PLACEHOLDER', 'ALLOW_APP_DB_AS_TARGET', 'false'],
   ['LIVY_JARS_DIR_PLACEHOLDER', 'LIVY_JARS_DIR', '/data/jars'],
+  // R2 bucket name defaults to `zeta` (the project name, non-sensitive): both the [[r2_buckets]]
+  // binding and [vars] R2_JAR_BUCKET fall back to it so the binding and the presign path stay in
+  // sync. An explicit R2_JAR_BUCKET GitHub Secret overrides both; [vars] is left empty when
+  // unset and the runtime falls back to `zeta` (see lib/r2-presign.ts).
+  ['R2_BUCKET_NAME_PLACEHOLDER', 'R2_JAR_BUCKET', 'zeta'],
+  ['R2_JAR_BUCKET_VAR_PLACEHOLDER', 'R2_JAR_BUCKET', ''],
 ]
 
 // JSON string escapes (\" \\ \n \uXXXX ...) are all valid in TOML basic strings.

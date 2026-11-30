@@ -55,8 +55,8 @@ GitHub's blame view reads the file automatically.
    - `JWT_SECRET` — random 64-char string
    - `SETUP_SECRET` — random string that protects the setup endpoint
    - `CLOUDFLARE_API_TOKEN` — the same Cloudflare API token used for `wrangler deploy` authentication, so give it `D1 → Edit` permission (account-scoped); at runtime it is the credential that lists and queries the D1 databases added in the admin panel
-   - `R2_JAR_BUCKET` — the R2 bucket name for Spark jar uploads (required; deploy fails closed when missing)
-   - `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` — an R2 API token, used only to presign S3 SigV4 upload/download URLs (see `worker/src/lib/r2-presign.ts`)
+   - `R2_JAR_BUCKET` — optional R2 bucket name for Spark jar uploads; defaults to `zeta` when unset (create a bucket named `zeta`, or set this to a custom name)
+   - `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` — a dedicated R2 API token with **Object Read & Write**, used only to presign S3 SigV4 upload/download URLs (see `worker/src/lib/r2-presign.ts`)
    `ENCRYPTION_KEY` stays **Dashboard-only** (not in GitHub Secrets / CI): keep the existing Cloudflare secret as-is — a new value makes stored TOTP credentials and encrypted config undecryptable.
 
    The `SPARK_JARS` R2 binding in `wrangler.toml` serves server-side `head`/`delete`; the bucket also needs a CORS rule for the browser's direct `PUT`.

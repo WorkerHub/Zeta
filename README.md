@@ -88,9 +88,9 @@ In your GitHub repo → **Settings → Secrets and variables → Actions**:
 | `CLOUDFLARE_API_TOKEN` | The API token from Step 1 — used for Wrangler deploy authentication **and** at runtime to list and query the D1 databases you add in the admin panel, so it needs **D1 → Edit** permission (account-scoped) |
 | `JWT_SECRET` | Any random 64-char string — e.g. `openssl rand -hex 32` |
 | `SETUP_SECRET` | Any random string — e.g. `openssl rand -hex 16` |
-| `R2_JAR_BUCKET` | The R2 bucket name for Spark jar uploads (required). Injected into `wrangler.toml`'s `[[r2_buckets]]` and `[vars] R2_JAR_BUCKET` at deploy time — the real bucket name never appears in public code. |
-| `R2_ACCESS_KEY_ID` | R2 API token Access Key ID (required) — used to presign the S3 SigV4 upload/download URLs. |
-| `R2_SECRET_ACCESS_KEY` | R2 API token Secret Access Key (required) — used to presign the S3 SigV4 upload/download URLs. |
+| `R2_JAR_BUCKET` | *(Optional, default `zeta`.)* The R2 bucket name for Spark jar uploads. Injected into `wrangler.toml`'s `[[r2_buckets]]` and `[vars] R2_JAR_BUCKET` at deploy time — create a bucket named `zeta` to get started, or set this to a custom name; the real bucket name never appears in public code. |
+| `R2_ACCESS_KEY_ID` | R2 API token Access Key ID (required, **Object Read & Write**) — used to presign the S3 SigV4 upload/download URLs. |
+| `R2_SECRET_ACCESS_KEY` | R2 API token Secret Access Key (required, **Object Read & Write**) — used to presign the S3 SigV4 upload/download URLs. |
 
 **Variables** (plain-text, for non-sensitive IDs):
 
@@ -109,7 +109,7 @@ In your GitHub repo → **Settings → Secrets and variables → Actions**:
 
 ### Step 3 — Configure Cloudflare Worker secrets & variables
 
-The Worker secrets `JWT_SECRET`, `SETUP_SECRET`, `CLOUDFLARE_API_TOKEN`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (the API token is the same one the workflow uses for deploy authentication, so it needs **D1 → Edit**) are injected at deploy time from the **GitHub Secrets** you set in Step 2 (the deploy workflow passes them to `wrangler deploy --secrets-file`) — do **not** set them here. The remaining values are deployment-specific and set **directly in the Cloudflare dashboard**, not in GitHub. `APP_URL` is a Cloudflare **Worker Variable** (dashboard, type *Text*) — **not a GitHub Secret**.
+The Worker secrets `JWT_SECRET`, `SETUP_SECRET`, `CLOUDFLARE_API_TOKEN`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (`CLOUDFLARE_API_TOKEN` is the token the workflow uses for deploy authentication, so it needs **D1 → Edit**; `R2_ACCESS_KEY_ID`/`R2_SECRET_ACCESS_KEY` are a dedicated R2 API token with **Object Read & Write**) are injected at deploy time from the **GitHub Secrets** you set in Step 2 (the deploy workflow passes them to `wrangler deploy --secrets-file`) — do **not** set them here. The remaining values are deployment-specific and set **directly in the Cloudflare dashboard**, not in GitHub. `APP_URL` is a Cloudflare **Worker Variable** (dashboard, type *Text*) — **not a GitHub Secret**.
 
 Go to **Workers & Pages → zeta → Settings → Variables and Secrets**:
 
@@ -330,9 +330,9 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | `CLOUDFLARE_API_TOKEN` | Secret | Wrangler deploy authentication **and** runtime D1 API access — lists and queries the D1 databases added in the admin panel (needs `D1 → Edit` permission) |
 | `JWT_SECRET` | Secret | Signs access + refresh JWTs (HS256) |
 | `SETUP_SECRET` | Secret | Protects `POST /api/setup` |
-| `R2_JAR_BUCKET` | Secret | R2 bucket name for Spark jar uploads; injected into `[[r2_buckets]]` and `[vars] R2_JAR_BUCKET` at deploy time (never in public code) |
-| `R2_ACCESS_KEY_ID` | Secret | R2 API token Access Key ID for S3 SigV4 presign |
-| `R2_SECRET_ACCESS_KEY` | Secret | R2 API token Secret Access Key for S3 SigV4 presign |
+| `R2_JAR_BUCKET` | Secret | *(Optional, default `zeta`.)* R2 bucket name for Spark jar uploads; injected into `[[r2_buckets]]` and `[vars] R2_JAR_BUCKET` at deploy time (never in public code) |
+| `R2_ACCESS_KEY_ID` | Secret | Dedicated R2 API token Access Key ID (Object Read & Write) for S3 SigV4 presign |
+| `R2_SECRET_ACCESS_KEY` | Secret | Dedicated R2 API token Secret Access Key (Object Read & Write) for S3 SigV4 presign |
 | `CLOUDFLARE_ACCOUNT_ID` | Variable | Cloudflare account ID |
 | `D1_DATABASE_NAME` | Variable | D1 database name (e.g. `zeta-db`) |
 | `D1_DATABASE_ID` | Variable | D1 database ID |

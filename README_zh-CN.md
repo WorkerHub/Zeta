@@ -88,9 +88,9 @@
 | `CLOUDFLARE_API_TOKEN` | 第一步中获取的 API Token —— 既用于 Wrangler 部署认证，也用于运行时列出并查询你在后台添加的 D1 数据库，因此需要 **D1 → Edit** 权限（账号级） |
 | `JWT_SECRET` | 任意 64 位随机字符串，例如 `openssl rand -hex 32` |
 | `SETUP_SECRET` | 任意随机字符串，例如 `openssl rand -hex 16` |
-| `R2_JAR_BUCKET` | Spark 作业 jar 上传的 R2 桶名（必填）。部署时注入 `wrangler.toml` 的 `[[r2_buckets]]` 与 `[vars] R2_JAR_BUCKET` —— 真实桶名不写进公开代码。 |
-| `R2_ACCESS_KEY_ID` | R2 API Token 的 Access Key ID（必填）—— 用于签发 S3 SigV4 预签名上传/下载 URL。 |
-| `R2_SECRET_ACCESS_KEY` | R2 API Token 的 Secret Access Key（必填）—— 用于签发 S3 SigV4 预签名上传/下载 URL。 |
+| `R2_JAR_BUCKET` | *（可选，默认 `zeta`。）* Spark 作业 jar 上传的 R2 桶名。部署时注入 `wrangler.toml` 的 `[[r2_buckets]]` 与 `[vars] R2_JAR_BUCKET` —— 建一个名为 `zeta` 的桶即可直接使用，想改名再配置此项；真实桶名不写进公开代码。 |
+| `R2_ACCESS_KEY_ID` | R2 API Token 的 Access Key ID（必填，**Object Read & Write**）—— 用于签发 S3 SigV4 预签名上传/下载 URL。 |
+| `R2_SECRET_ACCESS_KEY` | R2 API Token 的 Secret Access Key（必填，**Object Read & Write**）—— 用于签发 S3 SigV4 预签名上传/下载 URL。 |
 
 **Variables**（明文存储，用于非敏感 ID）：
 
@@ -109,7 +109,7 @@
 
 ### 第三步 — 在 Cloudflare 控制台配置 Worker 密钥和变量
 
-Worker 密钥 `JWT_SECRET`、`SETUP_SECRET`、`CLOUDFLARE_API_TOKEN`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`（其中 API Token 与部署认证用的是同一个 Token，因此需要 **D1 → Edit** 权限）会在部署时从你在第二步设置的 **GitHub Secrets** 注入（deploy 工作流通过 `wrangler deploy --secrets-file` 传入）——**不要在这里设置它们**。其余值属于敏感信息或与具体部署环境相关，**直接在 Cloudflare 控制台配置**，不经过 GitHub。其中 `APP_URL` 是 Cloudflare 控制台的 **Worker 变量（Text 类型）**，**不是 GitHub Secret**。
+Worker 密钥 `JWT_SECRET`、`SETUP_SECRET`、`CLOUDFLARE_API_TOKEN`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`（`CLOUDFLARE_API_TOKEN` 是部署认证用的 Token，因此需要 **D1 → Edit** 权限；`R2_ACCESS_KEY_ID`/`R2_SECRET_ACCESS_KEY` 是独立的 R2 API Token，需 **Object Read & Write** 权限）会在部署时从你在第二步设置的 **GitHub Secrets** 注入（deploy 工作流通过 `wrangler deploy --secrets-file` 传入）——**不要在这里设置它们**。其余值属于敏感信息或与具体部署环境相关，**直接在 Cloudflare 控制台配置**，不经过 GitHub。其中 `APP_URL` 是 Cloudflare 控制台的 **Worker 变量（Text 类型）**，**不是 GitHub Secret**。
 
 进入 **Workers & Pages → zeta → 设置 → 变量和密钥**：
 
@@ -325,9 +325,9 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | `CLOUDFLARE_API_TOKEN` | Secret | Wrangler 部署认证 Token，同时用于运行时 D1 API 访问 — 列出并查询后台添加的 D1 数据库（需 `D1 → Edit` 权限） |
 | `JWT_SECRET` | Secret | 签发访问令牌和刷新令牌（HS256） |
 | `SETUP_SECRET` | Secret | 保护 `POST /api/setup` 初始化端点 |
-| `R2_JAR_BUCKET` | Secret | Spark 作业 jar 上传的 R2 桶名；部署时注入 `[[r2_buckets]]` 与 `[vars] R2_JAR_BUCKET`（不写进公开代码） |
-| `R2_ACCESS_KEY_ID` | Secret | R2 API Token 的 Access Key ID，用于 S3 SigV4 预签名 |
-| `R2_SECRET_ACCESS_KEY` | Secret | R2 API Token 的 Secret Access Key，用于 S3 SigV4 预签名 |
+| `R2_JAR_BUCKET` | Secret | *（可选，默认 `zeta`。）* Spark 作业 jar 上传的 R2 桶名；部署时注入 `[[r2_buckets]]` 与 `[vars] R2_JAR_BUCKET`（不写进公开代码） |
+| `R2_ACCESS_KEY_ID` | Secret | 独立 R2 API Token 的 Access Key ID（Object Read & Write），用于 S3 SigV4 预签名 |
+| `R2_SECRET_ACCESS_KEY` | Secret | 独立 R2 API Token 的 Secret Access Key（Object Read & Write），用于 S3 SigV4 预签名 |
 | `CLOUDFLARE_ACCOUNT_ID` | Variable | Cloudflare 账号 ID |
 | `D1_DATABASE_NAME` | Variable | D1 数据库名称（例如 `zeta-db`） |
 | `D1_DATABASE_ID` | Variable | D1 数据库 ID |

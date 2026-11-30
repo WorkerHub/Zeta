@@ -61,7 +61,6 @@ describe('patchWrangler', () => {
 
   it('fails when a required variable is missing', () => {
     expect(() => patchWrangler(template, { ...base, D1_DATABASE_ID: ' ' })).toThrow(/D1_DATABASE_ID/)
-    expect(() => patchWrangler(template, { ...base, R2_JAR_BUCKET: ' ' })).toThrow(/R2_JAR_BUCKET/)
   })
 
   it('fails when the template has already been patched', () => {
@@ -145,6 +144,28 @@ describe('LIVY_JARS_DIR injection', () => {
 
   it('still fills every other placeholder when only LIVY_JARS_DIR is set', () => {
     expect(patchWrangler(template, { ...base, LIVY_JARS_DIR: '/team/jars' }).toml).not.toContain('PLACEHOLDER')
+  })
+})
+
+// R2_JAR_BUCKET is optional with a non-secret default `zeta`: the [[r2_buckets]] binding and
+// [vars] R2_JAR_BUCKET both fall back to `zeta` (or the empty var, resolved to `zeta` at runtime),
+// so the binding and the presign path always target the same bucket.
+describe('R2_JAR_BUCKET injection', () => {
+  const injected = (value) => {
+    const { toml } = patchWrangler(template, { ...base, R2_JAR_BUCKET: value })
+    return lines(toml).values
+  }
+
+  it('injects the binding default "zeta" and an empty runtime var when unset', () => {
+    const values = injected(undefined)
+    expect(values('bucket_name')).toEqual(['zeta'])
+    expect(values('R2_JAR_BUCKET')).toEqual([''])
+  })
+
+  it('injects the configured bucket name into both the binding and the runtime var', () => {
+    const values = injected('my-jar-bucket')
+    expect(values('bucket_name')).toEqual(['my-jar-bucket'])
+    expect(values('R2_JAR_BUCKET')).toEqual(['my-jar-bucket'])
   })
 })
 

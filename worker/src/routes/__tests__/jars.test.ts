@@ -8,7 +8,7 @@ import {
   pruneExpiredJarUploads,
   validateSha256,
 } from '../../lib/jar-uploads'
-import { presignR2Url, r2Configured } from '../../lib/r2-presign'
+import { DEFAULT_R2_BUCKET, presignR2Url, r2BucketName, r2Configured } from '../../lib/r2-presign'
 import type { Env } from '../../types'
 import { bearer, callWorker, fakeEnv, fakeR2Bucket, postJson } from './fakes'
 import { sqliteD1 } from './sqlite-d1'
@@ -29,17 +29,19 @@ async function createEnv(overrides: Partial<Env> = {}) {
 }
 
 describe('r2-presign', () => {
-  it('fails closed when any R2 field is missing or a placeholder', () => {
+  it('fails closed on credentials/account and defaults the bucket name to zeta', () => {
     const base = {
-      R2_JAR_BUCKET: 'bucket',
       R2_ACCESS_KEY_ID: 'access',
       R2_SECRET_ACCESS_KEY: 'secret',
       CF_ACCOUNT_ID: 'account',
     }
     expect(r2Configured(base)).toBe(true)
-    expect(r2Configured({ ...base, R2_JAR_BUCKET: '' })).toBe(false)
     expect(r2Configured({ ...base, R2_ACCESS_KEY_ID: 'x_PLACEHOLDER' })).toBe(false)
+    expect(r2Configured({ ...base, R2_SECRET_ACCESS_KEY: '' })).toBe(false)
     expect(r2Configured({ ...base, CF_ACCOUNT_ID: '' })).toBe(false)
+    expect(r2BucketName({})).toBe(DEFAULT_R2_BUCKET)
+    expect(r2BucketName({ R2_JAR_BUCKET: 'custom' })).toBe('custom')
+    expect(r2BucketName({ R2_JAR_BUCKET: 'x_PLACEHOLDER' })).toBe(DEFAULT_R2_BUCKET)
   })
 
   it('produces a deterministic S3 SigV4 presigned URL with the expected structure', async () => {
@@ -143,7 +145,7 @@ describe('jar upload endpoints POST /api/jars/uploads', () => {
     )
     expect(over.status).toBe(413)
 
-    const unconfigured = await createEnv({ R2_JAR_BUCKET: '' })
+    const unconfigured = await createEnv({ R2_ACCESS_KEY_ID: '' })
     const noR2 = await callWorker(
       unconfigured.env,
       '/api/jars/uploads',

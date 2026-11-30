@@ -8,17 +8,20 @@ import type { Env } from '../types'
 
 const PLACEHOLDER = /_PLACEHOLDER$/
 
-// 三态 fail-closed：桶名、签名凭证、账号 ID 任一缺失/占位即视为未配置，接口 503、清理 no-op。
-export function r2Configured(
-  env: Pick<Env, 'R2_JAR_BUCKET' | 'R2_ACCESS_KEY_ID' | 'R2_SECRET_ACCESS_KEY' | 'CF_ACCOUNT_ID'>
-): boolean {
-  const values = [env.R2_JAR_BUCKET, env.R2_ACCESS_KEY_ID, env.R2_SECRET_ACCESS_KEY, env.CF_ACCOUNT_ID]
+// 默认桶名（指挥官授权写进代码：项目名，非敏感）。部署未配 R2_JAR_BUCKET 时，绑定与预签名
+// 都落到这个桶；配了则用配的值，二者必须一致。
+export const DEFAULT_R2_BUCKET = 'zeta'
+
+// 三态 fail-closed：签名凭证、账号 ID 任一缺失/占位即视为未配置，接口 503、清理 no-op。
+// 桶名有默认值，不参与判定。
+export function r2Configured(env: Pick<Env, 'R2_ACCESS_KEY_ID' | 'R2_SECRET_ACCESS_KEY' | 'CF_ACCOUNT_ID'>): boolean {
+  const values = [env.R2_ACCESS_KEY_ID, env.R2_SECRET_ACCESS_KEY, env.CF_ACCOUNT_ID]
   return values.every((value) => typeof value === 'string' && value.trim() !== '' && !PLACEHOLDER.test(value.trim()))
 }
 
-export function r2BucketName(env: Pick<Env, 'R2_JAR_BUCKET'>): string | null {
+export function r2BucketName(env: Pick<Env, 'R2_JAR_BUCKET'>): string {
   const name = env.R2_JAR_BUCKET?.trim()
-  if (!name || PLACEHOLDER.test(name)) return null
+  if (!name || PLACEHOLDER.test(name)) return DEFAULT_R2_BUCKET
   return name
 }
 
@@ -135,7 +138,7 @@ export async function signR2Url(
   const bucket = r2BucketName(env)
   const host = r2Host(env)
   const credentials = r2Credentials(env)
-  if (!bucket || !host || !credentials) return null
+  if (!host || !credentials) return null
   return presignR2Url({
     method: input.method,
     bucket,
