@@ -1,0 +1,20 @@
+{
+  "apollo_id": "ddda2673-29d0-4292-af9f-ea51c0e653c1",
+  "flags": {
+    "id": "ddda2673-29d0-4292-af9f-ea51c0e653c1",
+    "name": "Apollo",
+    "description": "",
+    "kind": "spark",
+    "provider": "instabox",
+    "provider_custom": "instabox",
+    "binding_name": "spark:ddda2673-29d0-4292-af9f-ea51c0e653c1",
+    "cf_database_id": null,
+    "is_app_db": false,
+    "permission": "manage",
+    "has_spark_ui": true,
+    "has_livy": true,
+    "has_history_server": true,
+    "has_worker_ui": true,
+    "has_master_ui": true
+  }
+}

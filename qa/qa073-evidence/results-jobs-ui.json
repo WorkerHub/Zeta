@@ -1,0 +1,176 @@
+{
+  "script": "qa073-4-jobs-ui.js",
+  "base": "https://zeta.pama.workers.dev",
+  "deployed": "main@c40373b (Deploy #46401707719)",
+  "jar": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+  "class": "org.apache.spark.examples.SparkPi",
+  "args": "8",
+  "batch_id": 77,
+  "hsUrl": "https://zeta.pama.workers.dev/spark-history/history/app-20261130114605-0000/jobs/",
+  "executorLogUrl": "/spark-worker/logPage/?appId=app-20261130114605-0000&executorId=0&logType=stdout",
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 ()"
+  ],
+  "steps": [
+    {
+      "name": "Spark 机器可应答（提交前探针）",
+      "ok": true,
+      "detail": {
+        "attempts": 1,
+        "waitedMs": 850,
+        "timedOut": false,
+        "last": {
+          "status": 200,
+          "body": {
+            "ok": true,
+            "kind": "spark",
+            "latency_ms": 292
+          }
+        }
+      }
+    },
+    {
+      "name": "提交前无他人运行中作业",
+      "ok": true,
+      "detail": {
+        "activeOthers": [],
+        "maxBatchIdBefore": 76
+      }
+    },
+    {
+      "name": "提交页可打开（无运行中作业拦截提示）",
+      "ok": true,
+      "detail": {
+        "hasActiveWarn": false,
+        "snippet": null
+      }
+    },
+    {
+      "name": "提交后跳转到作业列表",
+      "ok": true,
+      "detail": {
+        "url": "https://zeta.pama.workers.dev/datasources/ddda2673-29d0-4292-af9f-ea51c0e653c1/spark-jobs"
+      }
+    },
+    {
+      "name": "作业跑到终态",
+      "ok": true,
+      "detail": {
+        "batch_id": 77,
+        "state": "success",
+        "appId": "app-20261130114605-0000",
+        "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar"
+      }
+    },
+    {
+      "name": "作业列表首行即本轮作业（按创建时间倒序）",
+      "ok": true,
+      "detail": {
+        "rowText": "11/30/2026, 7:46:01 PM\t/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar\tsuccess\t | Driver Log | Spark UI"
+      }
+    },
+    {
+      "name": "Driver Log 抽屉头确认是本轮批次",
+      "ok": true,
+      "detail": {
+        "drawerBatchId": "77",
+        "myBatchId": 77,
+        "headText": "Driver Log · #77\nLoading…"
+      }
+    },
+    {
+      "name": "本行出现 Spark UI 按钮（appId 已回填）",
+      "ok": true,
+      "detail": {
+        "sparkUiCount": 1,
+        "appId": "app-20261130114605-0000"
+      }
+    },
+    {
+      "name": "点击 Spark UI 打开 History Server 应用页",
+      "ok": true,
+      "detail": {
+        "hsUrl": "https://zeta.pama.workers.dev/spark-history/history/app-20261130114605-0000/jobs/"
+      }
+    },
+    {
+      "name": "Executors 页列出 executor 日志链接",
+      "ok": true,
+      "detail": {
+        "execUrl": "https://zeta.pama.workers.dev/spark-history/history/app-20261130114605-0000/executors/",
+        "logCount": 2
+      }
+    },
+    {
+      "name": "executor 日志经 /spark-worker 反代可达且有正文",
+      "ok": true,
+      "detail": {
+        "url": "https://zeta.pama.workers.dev/spark-worker/logPage/?appId=app-20261130114605-0000&executorId=0&logType=stdout",
+        "text": " 3.5.3 stdout log page for app-20261130114605-0000/0\n\nBack to Master\n\nShowing 0 Bytes: 0 - 0 of 0\nTop of Log\nLoad New"
+      }
+    },
+    {
+      "name": "POST /api/spark-worker/session",
+      "ok": true,
+      "detail": {
+        "status": 204
+      }
+    },
+    {
+      "name": "/spark-worker/ 根可达且标题为 Spark Worker",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "title": "Spark Worker at spark:36443"
+      }
+    },
+    {
+      "name": "/spark-worker/ HTML 无裸固定主机（spark:8081/8082 已改写）",
+      "ok": true,
+      "detail": {
+        "refs": [],
+        "c8081": 0,
+        "c8082": 0
+      }
+    },
+    {
+      "name": "OBS(已知缺陷#77) Worker UI 的 Master 链接已改写为 /spark-master",
+      "ok": true,
+      "detail": {
+        "links": [
+          "href=\"/spark-master/\""
+        ]
+      }
+    },
+    {
+      "name": "POST /api/spark-ui/session",
+      "ok": true,
+      "detail": {
+        "status": 204
+      }
+    },
+    {
+      "name": "/spark-ui/ 可达",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "title": "spark-sql-service - Spark Jobs"
+      }
+    },
+    {
+      "name": "清理：删除自建作业",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "body": {
+          "status": "killed"
+        }
+      }
+    }
+  ],
+  "summary": {
+    "total": 18,
+    "pass": 18,
+    "fail": 0
+  }
+}

@@ -1,0 +1,105 @@
+{
+  "script": "qa073-5-ui-jumps.js",
+  "base": "https://zeta.pama.workers.dev",
+  "deployed": "main@c40373b (Deploy #46401707719)",
+  "app_id": "app-20261130113608-0001",
+  "steps": [
+    {
+      "name": "目标菜单含 Spark UI 入口",
+      "ok": true,
+      "detail": {
+        "count": 1
+      }
+    },
+    {
+      "name": "点 Spark UI 打开 /spark-ui/ 且有内容",
+      "ok": true,
+      "detail": {
+        "url": "https://zeta.pama.workers.dev/spark-ui/jobs/",
+        "text": " 3.5.3\nJobs\nStages\nStorage\nEnvironment\nExecutors\nSQL / DataFrame\nspark-sql-service application UI\nSpark Jobs (?)\nUser: spark\nTotal Uptime: 4.3 min\nScheduling Mo"
+      }
+    },
+    {
+      "name": "目标菜单含作业批次入口",
+      "ok": true,
+      "detail": {
+        "count": 1
+      }
+    },
+    {
+      "name": "跳转到作业批次列表且表格渲染",
+      "ok": true,
+      "detail": {
+        "url": "https://zeta.pama.workers.dev/datasources/ddda2673-29d0-4292-af9f-ea51c0e653c1/spark-jobs",
+        "rows": 50
+      }
+    },
+    {
+      "name": "POST /api/spark-history/session",
+      "ok": true,
+      "detail": {
+        "status": 204
+      }
+    },
+    {
+      "name": "HS REST 提供executor 列表（含日志链接字段）",
+      "ok": true,
+      "detail": {
+        "path": "/spark-history/api/v1/applications/app-20261130113608-0001/allexecutors",
+        "status": 200
+      }
+    },
+    {
+      "name": "HS REST JSON 提供 executor 日志链接",
+      "ok": true,
+      "detail": {
+        "executors": 2,
+        "entries": [
+          {
+            "executorId": "0",
+            "kind": "stdout",
+            "value": "/spark-worker/logPage/?appId=app-20261130113608-0001&executorId=0&logType=stdout"
+          },
+          {
+            "executorId": "0",
+            "kind": "stderr",
+            "value": "/spark-worker/logPage/?appId=app-20261130113608-0001&executorId=0&logType=stderr"
+          }
+        ]
+      }
+    },
+    {
+      "name": "日志链接已指向 /spark-worker/logPage（反代改写生效）",
+      "ok": true,
+      "detail": {
+        "workerLinkCount": 2,
+        "sample": [
+          {
+            "executorId": "0",
+            "kind": "stdout",
+            "value": "/spark-worker/logPage/?appId=app-20261130113608-0001&executorId=0&logType=stdout"
+          },
+          {
+            "executorId": "0",
+            "kind": "stderr",
+            "value": "/spark-worker/logPage/?appId=app-20261130113608-0001&executorId=0&logType=stderr"
+          }
+        ]
+      }
+    },
+    {
+      "name": "executor 日志页可达并返回内容",
+      "ok": true,
+      "detail": {
+        "status": 200,
+        "length": 2865,
+        "snippet": "<!DOCTYPE html><html> <head> <meta http-equiv=\"Content-type\" content=\"text/html; charset=utf-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/><link rel=\"stylesheet\" href=\"/spark-worker/static/bootstrap.min.css\" type="
+      }
+    }
+  ],
+  "summary": {
+    "total": 9,
+    "pass": 9,
+    "fail": 0
+  }
+}

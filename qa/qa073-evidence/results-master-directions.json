@@ -1,0 +1,81 @@
+{
+  "script": "qa073-6-master-directions.js",
+  "base": "https://zeta.pama.workers.dev",
+  "deployed": "main@34342e9 (Deploy #46410040346, #77 修复已上线)",
+  "steps": [
+    {
+      "name": "目标 Spark 数据源",
+      "ok": true,
+      "detail": {
+        "id": "ddda2673-29d0-4292-af9f-ea51c0e653c1",
+        "name": "Apollo"
+      }
+    },
+    {
+      "name": "POST /api/spark-worker/session",
+      "ok": true,
+      "detail": {
+        "status": 204
+      }
+    },
+    {
+      "name": "worker 会话同时铸出 master 会话 Cookie",
+      "ok": true,
+      "detail": {
+        "masterCookie": [
+          "spark_master_session"
+        ]
+      }
+    },
+    {
+      "name": "Worker UI 页可达",
+      "ok": true,
+      "detail": {
+        "workerTitle": "Spark Worker at spark:36443",
+        "url": "https://zeta.pama.workers.dev/spark-worker/"
+      }
+    },
+    {
+      "name": "Worker UI 上存在「Back to Master」链接",
+      "ok": true,
+      "detail": {
+        "backCount": 1
+      }
+    },
+    {
+      "name": "点「Back to Master」打开 Master 总览",
+      "ok": true,
+      "detail": {
+        "href": "/spark-master/",
+        "url": "https://zeta.pama.workers.dev/spark-master/",
+        "title": "Spark Master at spark://spark:7077",
+        "text": " 3.5.3 Spark Master at spark://spark:7077 | URL: spark://spark:7077 | Alive Workers: 1 | Cores in use: 2 Total, 0 Used | Memory in use: 2.0 GiB Total, 0.0 B Used | Resources in use: | Applications: 0 "
+      }
+    },
+    {
+      "name": "Master 页存在指向 Worker 的链接",
+      "ok": true,
+      "detail": {
+        "workerLinkCount": 1,
+        "samples": [
+          "/spark-worker/"
+        ]
+      }
+    },
+    {
+      "name": "从 Master 点 Worker 链接打开 Worker UI",
+      "ok": true,
+      "detail": {
+        "wHref": "/spark-worker/",
+        "url": "https://zeta.pama.workers.dev/spark-worker/",
+        "title": "Spark Worker at spark:36443",
+        "text": " 3.5.3 Spark Worker at spark:36443 | ID: worker-20261130113913-spark-36443 | Master URL: spark://spark:7077 | Cores: 2 (0 Used) | Memory: 2.0 GiB (0.0 B Used) | Resources: |  | Back to Master |  |  Ru"
+      }
+    }
+  ],
+  "summary": {
+    "total": 8,
+    "pass": 8,
+    "fail": 0
+  }
+}

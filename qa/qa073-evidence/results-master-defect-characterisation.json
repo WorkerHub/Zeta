@@ -1,0 +1,78 @@
+{
+  "script": "qa073-1b-master-recheck.js",
+  "base": "https://zeta.pama.workers.dev",
+  "deployed": "main@c40373b (Deploy #46401707719)",
+  "note": "已知缺陷 #77 的特征化观测，不是本单签收项",
+  "steps": [
+    {
+      "name": "未登录且未铸会话 → GET /spark-master/",
+      "ok": null,
+      "observation": true,
+      "detail": {
+        "status": 401,
+        "body": "{\"error\":\"Unauthorized\"}"
+      }
+    },
+    {
+      "name": "已登录 POST /api/spark-master/session",
+      "ok": null,
+      "observation": true,
+      "detail": {
+        "status": 204
+      }
+    },
+    {
+      "name": "已铸 master 会话 Cookie",
+      "ok": null,
+      "observation": true,
+      "detail": [
+        "spark_master_session path=/spark-master"
+      ]
+    },
+    {
+      "name": "GET /spark-master/ 第 1 次",
+      "ok": null,
+      "observation": true,
+      "detail": {
+        "status": 409,
+        "title": null,
+        "body": "{\"error\":{\"code\":\"machine_cooldown\",\"message\":\"machine is cooling down until 2026-11-30T11:29:25Z\",\"requestId\":\"\",\"retryable\":true,\"operationId\":null,\"docs_url\":\"https://instabox.sh/docs/errors#machin"
+      }
+    },
+    {
+      "name": "GET /spark-master/ 第 2 次",
+      "ok": null,
+      "observation": true,
+      "detail": {
+        "status": 409,
+        "title": null,
+        "body": "{\"error\":{\"code\":\"machine_cooldown\",\"message\":\"machine is cooling down until 2026-11-30T11:29:25Z\",\"requestId\":\"\",\"retryable\":true,\"operationId\":null,\"docs_url\":\"https://instabox.sh/docs/errors#machin"
+      }
+    },
+    {
+      "name": "GET /spark-master/ 第 3 次",
+      "ok": null,
+      "observation": true,
+      "detail": {
+        "status": 409,
+        "title": null,
+        "body": "{\"error\":{\"code\":\"machine_cooldown\",\"message\":\"machine is cooling down until 2026-11-30T11:29:25Z\",\"requestId\":\"\",\"retryable\":true,\"operationId\":null,\"docs_url\":\"https://instabox.sh/docs/errors#machin"
+      }
+    },
+    {
+      "name": "GET /spark-master/ 第 4 次",
+      "ok": null,
+      "observation": true,
+      "detail": {
+        "status": 409,
+        "title": null,
+        "body": "{\"error\":{\"code\":\"machine_cooldown\",\"message\":\"machine is cooling down until 2026-11-30T11:29:25Z\",\"requestId\":\"\",\"retryable\":true,\"operationId\":null,\"docs_url\":\"https://instabox.sh/docs/errors#machin"
+      }
+    }
+  ],
+  "summary": {
+    "total": 0,
+    "pass": 0,
+    "fail": 0
+  }
+}

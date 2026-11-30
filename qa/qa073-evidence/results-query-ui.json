@@ -1,0 +1,87 @@
+{
+  "script": "qa073-3-query-ui.js",
+  "base": "https://zeta.pama.workers.dev",
+  "deployed": "main@c40373b (Deploy #46401707719)",
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 ()"
+  ],
+  "failedRequests": [],
+  "steps": [
+    {
+      "name": "存在 Spark 数据源",
+      "ok": true,
+      "detail": {
+        "id": "ddda2673-29d0-4292-af9f-ea51c0e653c1",
+        "name": "Apollo"
+      }
+    },
+    {
+      "name": "Spark 机器可应答（探针通过）",
+      "ok": true,
+      "detail": {
+        "attempts": 1,
+        "waitedMs": 1102,
+        "timedOut": false,
+        "last": {
+          "status": 200,
+          "body": {
+            "ok": true,
+            "kind": "spark",
+            "latency_ms": 346
+          }
+        }
+      }
+    },
+    {
+      "name": "目标切换到 Spark 数据源",
+      "ok": true,
+      "detail": {
+        "label": "Apollo | Default config"
+      }
+    },
+    {
+      "name": "连接成功（探针通过）",
+      "ok": true,
+      "detail": {
+        "connectedOk": true,
+        "connectFailed": false,
+        "runEnabled": true,
+        "banner": null
+      }
+    },
+    {
+      "name": "编辑器输入 SQL（已清空默认语句）",
+      "ok": true,
+      "detail": {
+        "editorText": "SELECT 1 AS qa073_one"
+      }
+    },
+    {
+      "name": "运行按钮可用（已连接）",
+      "ok": true,
+      "detail": {
+        "runDisabled": false
+      }
+    },
+    {
+      "name": "查询返回结果（含 qa073_one 列）",
+      "ok": true,
+      "detail": {
+        "gridText": "qa073_one\n1"
+      }
+    },
+    {
+      "name": "查询历史已落库",
+      "ok": true,
+      "detail": {
+        "total": 50,
+        "matched": 3
+      }
+    }
+  ],
+  "summary": {
+    "total": 8,
+    "pass": 8,
+    "fail": 0
+  }
+}

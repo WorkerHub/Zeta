@@ -1,0 +1,111 @@
+{
+  "script": "qa073-1-recon.js",
+  "base": "https://zeta.pama.workers.dev",
+  "deployed": "main@c40373b (Deploy #46401707719)",
+  "steps": [
+    {
+      "name": "unauth GET /spark-ui/",
+      "ok": true,
+      "detail": "status=401 body={\"error\":\"Unauthorized\"}"
+    },
+    {
+      "name": "unauth GET /spark-history/",
+      "ok": true,
+      "detail": "status=401 body={\"error\":\"Unauthorized\"}"
+    },
+    {
+      "name": "unauth GET /spark-worker/",
+      "ok": true,
+      "detail": "status=401 body={\"error\":\"Unauthorized\"}"
+    },
+    {
+      "name": "unauth GET /spark-master/",
+      "ok": true,
+      "detail": "status=401 body={\"error\":\"Unauthorized\"}"
+    },
+    {
+      "name": "unauth POST /api/spark-worker/session",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "unauth POST /api/spark-history/session",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "unauth POST /api/spark-master/session",
+      "ok": true,
+      "detail": "status=401"
+    },
+    {
+      "name": "login",
+      "ok": true,
+      "detail": "reached app after /login form submit"
+    },
+    {
+      "name": "GET /api/profile/me",
+      "ok": true,
+      "detail": {
+        "email": "qa@local",
+        "role": "admin"
+      }
+    },
+    {
+      "name": "GET /api/databases",
+      "ok": true,
+      "detail": "status=200"
+    },
+    {
+      "name": "spark sources present",
+      "ok": true,
+      "detail": "Apollo"
+    },
+    {
+      "name": "apollo flags",
+      "ok": true,
+      "detail": {
+        "id": "ddda2673-29d0-4292-af9f-ea51c0e653c1",
+        "name": "Apollo",
+        "kind": "spark",
+        "has_spark_ui": true,
+        "has_livy": true,
+        "has_history_server": true,
+        "has_worker_ui": true,
+        "has_master_ui": true
+      }
+    },
+    {
+      "name": "OBS(已知缺陷#77) POST /api/spark-master/session",
+      "ok": true,
+      "detail": "status=204"
+    },
+    {
+      "name": "OBS(已知缺陷#77) GET /spark-master/",
+      "ok": true,
+      "detail": "status=200 body=<!DOCTYPE html><html>\n      <head>\n        <meta http-equiv=\"Content-type\" content=\"text/html; charset=utf-8\"/><meta nam"
+    },
+    {
+      "name": "POST /api/spark-worker/session",
+      "ok": true,
+      "detail": "status=204"
+    },
+    {
+      "name": "会话 Cookie 已铸造（spark_worker_session / spark_master_session）",
+      "ok": true,
+      "detail": {
+        "workerPath": [
+          "spark_worker_session"
+        ],
+        "masterPath": [
+          "spark_master_session"
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "total": 16,
+    "pass": 16,
+    "fail": 0
+  }
+}

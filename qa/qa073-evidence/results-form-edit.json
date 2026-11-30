@@ -1,0 +1,110 @@
+{
+  "script": "qa073-2-form-edit.js",
+  "base": "https://zeta.pama.workers.dev",
+  "deployed": "main@c40373b (Deploy #46401707719)",
+  "marker": "[QA073-20261130114443]",
+  "steps": [
+    {
+      "name": "登录且为管理员",
+      "ok": true,
+      "detail": {
+        "email": "qa@local",
+        "role": "admin"
+      }
+    },
+    {
+      "name": "目标 Spark 数据源",
+      "ok": true,
+      "detail": {
+        "id": "ddda2673-29d0-4292-af9f-ea51c0e653c1",
+        "name": "Apollo",
+        "description": ""
+      }
+    },
+    {
+      "name": "打开 Apollo 编辑表单",
+      "ok": true,
+      "detail": "card visible"
+    },
+    {
+      "name": "瘦身后 Spark 表单字段齐全",
+      "ok": true,
+      "detail": {
+        "present": [
+          "db-display-name",
+          "db-description",
+          "db-provider",
+          "db-connection-url",
+          "db-app-token",
+          "db-spark-ui-url",
+          "db-spark-jobs-url",
+          "db-history-server-url",
+          "db-worker-url",
+          "db-master-url"
+        ]
+      }
+    },
+    {
+      "name": "表单内无多余（旧胖）字段",
+      "ok": true,
+      "detail": {
+        "count": 10
+      }
+    },
+    {
+      "name": "编辑态连接/发布链接字段全部留空（留空=保持原值）",
+      "ok": true,
+      "detail": {
+        "blankFields": 7
+      }
+    },
+    {
+      "name": "留空提示文案存在",
+      "ok": true,
+      "detail": {
+        "db-connection-url": "Leave blank to keep the saved value",
+        "db-app-token": "Leave blank to keep the saved value",
+        "db-spark-ui-url": "Leave blank to keep the saved value",
+        "db-spark-jobs-url": "Leave blank to keep the saved value",
+        "db-history-server-url": "Leave blank to keep the saved value",
+        "db-worker-url": "Leave blank to keep the saved value",
+        "db-master-url": "Leave blank to keep the saved value"
+      }
+    },
+    {
+      "name": "未改动连接字段时可直接保存（无需重测连接）",
+      "ok": true,
+      "detail": {
+        "saveDisabledAtOpen": false
+      }
+    },
+    {
+      "name": "保存后描述已落库（含 QA 标记）",
+      "ok": true,
+      "detail": {
+        "saved": "[QA073-20261130114443]",
+        "expected": "[QA073-20261130114443]"
+      }
+    },
+    {
+      "name": "再次编辑时描述回填为上次保存值",
+      "ok": true,
+      "detail": {
+        "prefilled": "[QA073-20261130114443]"
+      }
+    },
+    {
+      "name": "描述已还原为原值",
+      "ok": true,
+      "detail": {
+        "restored": "",
+        "original": ""
+      }
+    }
+  ],
+  "summary": {
+    "total": 11,
+    "pass": 11,
+    "fail": 0
+  }
+}
