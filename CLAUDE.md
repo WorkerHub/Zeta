@@ -57,6 +57,7 @@ GitHub's blame view reads the file automatically.
    - `CLOUDFLARE_API_TOKEN` — the same Cloudflare API token used for `wrangler deploy` authentication, so give it `D1 → Edit` permission (account-scoped); at runtime it is the credential that lists and queries the D1 databases added in the admin panel
    - `R2_JAR_BUCKET` — optional R2 bucket name for Spark jar uploads; defaults to `zeta` when unset (create a bucket named `zeta`, or set this to a custom name)
    - `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` — a dedicated R2 API token with **Object Read & Write**, used only to presign S3 SigV4 upload/download URLs (see `worker/src/lib/r2-presign.ts`)
+   - `WAKER_SIGNING_KEY` — *(optional)* the HMAC-SHA256 signing key for the Waker static task `log-archive-cleanup` (see **Scheduled cleanup (Waker task)** below). Three-state: unset/empty → the deploy materialises `CRON_SCHEDULE` into the official Cron Trigger; `false` (verbatim, case-sensitive) → no scheduling; any other value → the Waker task owns scheduling and the callback is verified against this key. Static tasks use only this key — no project token.
    `ENCRYPTION_KEY` stays **Dashboard-only** (not in GitHub Secrets / CI): keep the existing Cloudflare secret as-is — a new value makes stored TOTP credentials and encrypted config undecryptable.
 
    The `SPARK_JARS` R2 binding in `wrangler.toml` serves server-side `head`/`delete`; the bucket also needs a CORS rule for the browser's direct `PUT`.
@@ -69,6 +70,27 @@ GitHub's blame view reads the file automatically.
 5. `pnpm run deploy` to build & deploy
 6. The deploy workflow applies the schema automatically after every deploy: `.github/scripts/apply-migrations.mjs` calls `POST /api/setup` over the Worker's `*.workers.dev` URL with the secret in the `X-Setup-Secret` header, and fails the Deploy if any migration the deployed source defines is not reported back. Re-running is idempotent — pending migrations are applied and recorded in the ledger `_<prefix>_schema_migrations`, already-applied ones are skipped. Manual fallback: `curl -X POST https://<your-domain>/api/setup -H 'X-Setup-Secret: <SETUP_SECRET>'` (the old `GET /api/setup/<secret>` form returns 405). The `/setup` page is the less-technical first-time path (its hide switch is the `setup_page_enabled` setting, on by default, and only affects the page); `POST /api/setup` is rate-limited to 3 attempts per 10 minutes per IP. A signed-in admin can also run the same check-and-upgrade from **Admin → Settings** (the **Check & upgrade database** button) via `POST /api/admin/setup`.
 7. Register at `/register` — first user automatically becomes admin. On new installs registration then stays closed (`registration_enabled = false`); open it or create users in the Admin Panel
+
+## Scheduled cleanup (Waker task)
+
+Zeta's periodic cleanup runs as a **Waker static task**, registered **by hand in the Waker task-management UI** — CI/deploy never calls a registration API, and the repo does not declare a `CRON_SCHEDULE` Variable. Do not look for the job in CI: it is not created there.
+
+- **Job name:** `log-archive-cleanup` — Zeta's only Waker job (`WAKER_CLEANUP_JOB_NAME` in `worker/src/lib/waker.ts`).
+- **Schedule expression:** `0 0 * * *` (Cloudflare's 5-field cron dialect — minute hour day month weekday) at UTC, i.e. 08:00 Beijing time.
+- **What it does:** one job runs both 7-day retention cleanups:
+  - `pruneArchivedLogs` (`worker/src/lib/log-archive.ts`) — clears archived driver-log bodies (`livy_batches.log_body`) older than 7 days, leaving each registration row and its status untouched.
+  - `pruneExpiredJarUploads` (`worker/src/lib/jar-uploads.ts`) — deletes expired Spark jar uploads (R2 object plus its `spark_jar_uploads` row).
+- **Credentials:** the static task uses **only** the `WAKER_SIGNING_KEY` GitHub Secret — no project token. The platform signs each callback (`X-Waker-Signature: v2=<hex>` over `X-Waker-Timestamp`, `X-Waker-Execution-Id`, `X-Waker-Job-Id` and the raw body) and the Worker verifies it at `POST /_waker/execute` before running anything. Fail closed: no key → `500 signing_key_missing`; bad/stale signature → `401`.
+
+The `WAKER_SIGNING_KEY` Secret is three-state (tech-scheme §8), and the decision lives in exactly one place — `wakerGateState()` in `worker/src/lib/waker.ts`:
+
+| State | Meaning | Scheduling |
+|-------|---------|-----------|
+| unset / empty / `*_PLACEHOLDER` | not configured | deploy materialises `CRON_SCHEDULE` (Variable) into the official Cron Trigger; `scheduled()` runs the cleanup |
+| `false` (verbatim, case-sensitive) | disabled | no scheduling anywhere |
+| any other value | configured | the Waker task owns scheduling; `scheduled()` yields to the callback |
+
+Zeta's own deployment runs in the **configured** state (`WAKER_SIGNING_KEY` set, `CRON_SCHEDULE` unset).
 
 ## Schema migrations
 
