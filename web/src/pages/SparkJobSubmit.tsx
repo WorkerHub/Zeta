@@ -103,12 +103,12 @@ export default function SparkJobSubmitPage() {
   }
 
   const handlePickFile = async (selected: File) => {
+    const seq = ++pickSeqRef.current
     setUploadError('')
     if (selected.size > MAX_JAR_BYTES) {
       setUploadError(t('livy.upload_over_limit'))
       return
     }
-    const seq = ++pickSeqRef.current
     setUploadPhase('hashing')
     try {
       const sha256 = await fileSha256(selected)
@@ -146,6 +146,8 @@ export default function SparkJobSubmitPage() {
   }
 
   const handleSelectRecent = (row: JarUploadSummary) => {
+    pickSeqRef.current += 1
+    setUploadProgress(0)
     setUploadError('')
     setUploadRecordId(row.id)
     setUploadFileName(row.filename)

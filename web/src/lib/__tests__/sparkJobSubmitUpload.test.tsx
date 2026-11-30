@@ -184,4 +184,59 @@ describe('SparkJobSubmitPage upload source', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit Job' }))
     await waitFor(() => expect(jarsApi.signUpload).toHaveBeenCalledWith('id-second.jar'))
   })
+
+  it('a recent-record click supersedes an in-flight upload', async () => {
+    const putResolvers = new Map<string, () => void>()
+    vi.mocked(jarsApi.listUploads).mockResolvedValue({
+      results: [
+        { id: 'u-recent', filename: 'recent.jar', size_bytes: 10, expires_at: future(), created_at: 1700000000 },
+      ],
+    })
+    vi.mocked(jarsApi.createUpload).mockResolvedValue({
+      reused: false,
+      upload_url: 'https://r2.example/inflight.jar',
+      key: 'uploads/key-inflight.jar',
+    })
+    vi.mocked(putToUploadUrl).mockImplementation((_url, file) => {
+      return new Promise<void>((resolve) => {
+        putResolvers.set(file.name, resolve)
+      })
+    })
+    vi.mocked(jarsApi.completeUpload).mockResolvedValue({
+      id: 'id-inflight',
+      filename: 'inflight.jar',
+      size_bytes: 1,
+      sha256: 'a'.repeat(64),
+      expires_at: future(),
+    })
+    vi.mocked(jarsApi.signUpload).mockResolvedValue({
+      download_url: 'https://r2.example/signed-recent',
+      expires_at: future(),
+    })
+
+    renderSubmit()
+    await waitFor(() => expect(livyApi.listBatches).toHaveBeenCalledWith('db-1'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Upload' }))
+    const input = screen.getByLabelText('Choose file') as HTMLInputElement
+
+    fireEvent.change(input, { target: { files: [new File(['x'], 'inflight.jar')] } })
+    await waitFor(() => expect(putToUploadUrl).toHaveBeenCalledTimes(1))
+
+    // 上传进行中，点选最近记录以复用：handleSelectRecent 递增 token，使在途 pick 失效。
+    fireEvent.click(await screen.findByRole('button', { name: /recent\.jar/ }))
+
+    // 在途 PUT 此刻完成：token 已变，必须丢弃，不得再发 completeUpload 登记。
+    putResolvers.get('inflight.jar')!()
+    await waitFor(() => expect(jarsApi.completeUpload).not.toHaveBeenCalled())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Job' }))
+    await waitFor(() => expect(jarsApi.signUpload).toHaveBeenCalledWith('u-recent'))
+    await waitFor(() =>
+      expect(livyApi.submitBatch).toHaveBeenCalledWith(
+        'db-1',
+        expect.objectContaining({ file: 'https://r2.example/signed-recent' })
+      )
+    )
+  })
 })
