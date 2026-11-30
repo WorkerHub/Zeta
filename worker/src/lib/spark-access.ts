@@ -22,6 +22,8 @@ export interface SparkAccess {
   livy_platform_token?: string
   history_url?: string
   history_platform_token?: string
+  worker_url?: string
+  worker_platform_token?: string
 }
 
 export interface SparkAccessOk {
@@ -64,6 +66,74 @@ function readToken(value: unknown, label: string): { ok: true; token: string } |
   if (token.length > MAX_TOKEN_LENGTH) return { ok: false, error: `The ${label} is too long.` }
   if (hasUnsendableCharacter(token)) return { ok: false, error: `The ${label} must not contain spaces or line breaks.` }
   return { ok: true, token }
+}
+
+// A Worker UI publish link is the single field an admin pastes: the full published address that
+// carries the platform token as `?_token=`. The normaliser splits the token out and stores the
+// clean address, so the token only ever travels as a `Authorization: Bearer` header.
+function splitWorkerPublishLink(
+  raw: string,
+  label: string
+): { ok: true; url: string; token: string } | { ok: false; error: string } {
+  if (raw.length > MAX_URL_LENGTH) return { ok: false, error: `The ${label} publish link is too long.` }
+
+  let parsed: URL
+  try {
+    parsed = new URL(raw)
+  } catch {
+    return { ok: false, error: `That is not a valid ${label} publish link.` }
+  }
+  if (parsed.protocol !== 'https:') return { ok: false, error: `The ${label} publish link must start with https://.` }
+  if (!parsed.hostname) return { ok: false, error: `The ${label} publish link is missing a host.` }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: `The ${label} publish link must not carry a username or password.` }
+  }
+
+  let token = ''
+  for (const [key, value] of parsed.searchParams.entries()) {
+    if (URL_TOKEN_PARAMETERS.has(key.toLowerCase())) {
+      token = value
+      break
+    }
+  }
+  if (!token.trim()) {
+    return { ok: false, error: `The ${label} publish link must carry an address token (?_token=).` }
+  }
+  const tokenResult = readToken(token, `${label} address token`)
+  if (!tokenResult.ok) return tokenResult
+
+  return {
+    ok: true,
+    url: `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`,
+    token: tokenResult.token,
+  }
+}
+
+// The stored, normalised shape (`worker_url` + `worker_platform_token`) must round-trip through
+// this same normaliser, so an old or hand-edited row can never smuggle a different URL shape in.
+function validateWorkerPublishUrl(
+  raw: string,
+  label: string
+): { ok: true; url: string } | { ok: false; error: string } {
+  if (raw.length > MAX_URL_LENGTH) return { ok: false, error: `The ${label} publish URL is too long.` }
+
+  let parsed: URL
+  try {
+    parsed = new URL(raw)
+  } catch {
+    return { ok: false, error: `That is not a valid ${label} publish URL.` }
+  }
+  if (parsed.protocol !== 'https:') return { ok: false, error: `The ${label} publish URL must start with https://.` }
+  if (!parsed.hostname) return { ok: false, error: `The ${label} publish URL is missing a host.` }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: `The ${label} publish URL must not carry a username or password.` }
+  }
+  for (const key of parsed.searchParams.keys()) {
+    if (URL_TOKEN_PARAMETERS.has(key.toLowerCase())) {
+      return { ok: false, error: `The ${label} publish URL carries an address token; it must not.` }
+    }
+  }
+  return { ok: true, url: `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}` }
 }
 
 // Validates one payload — a pasted registration or a stored, unsealed one — and rewrites it into the
@@ -268,6 +338,46 @@ export function normalizeSparkAccess(input: unknown): SparkAccessResult {
     history_platform_token = historyToken.token
   }
 
+  // Worker UI publish configuration. Unlike the other Spark ports it is registered from a single
+  // pasted publish link (`worker_ui_url`) whose token rides in `?_token=`; the stored, normalised
+  // shape (`worker_url` + `worker_platform_token`) is also accepted so the sealed payload
+  // round-trips here.
+  const rawWorkerPublish = typeof payload.worker_ui_url === 'string' ? payload.worker_ui_url.trim() : ''
+  const rawWorkerUrl = typeof payload.worker_url === 'string' ? payload.worker_url.trim() : ''
+  const rawWorkerToken = typeof payload.worker_platform_token === 'string' ? payload.worker_platform_token.trim() : ''
+  const hasWorkerPublish = rawWorkerPublish.length > 0
+  const hasWorkerUrl = rawWorkerUrl.length > 0
+  const hasWorkerToken = rawWorkerToken.length > 0
+
+  if (hasWorkerPublish && (hasWorkerUrl || hasWorkerToken)) {
+    return {
+      ok: false,
+      error: 'Provide the Worker UI either as a publish link or as separate url and token fields, not both.',
+    }
+  }
+
+  let worker_url: string | undefined
+  let worker_platform_token: string | undefined
+
+  if (hasWorkerPublish) {
+    const link = splitWorkerPublishLink(rawWorkerPublish, 'Worker UI')
+    if (!link.ok) return link
+    worker_url = link.url
+    worker_platform_token = link.token
+  } else if (hasWorkerUrl !== hasWorkerToken) {
+    return {
+      ok: false,
+      error: 'worker_url and worker_platform_token must be provided together, or both omitted.',
+    }
+  } else if (hasWorkerUrl && hasWorkerToken) {
+    const workerToken = readToken(payload.worker_platform_token, 'Worker UI platform token')
+    if (!workerToken.ok) return workerToken
+    const workerUrl = validateWorkerPublishUrl(rawWorkerUrl, 'Worker UI')
+    if (!workerUrl.ok) return workerUrl
+    worker_url = workerUrl.url
+    worker_platform_token = workerToken.token
+  }
+
   return {
     ok: true,
     access: {
@@ -277,6 +387,7 @@ export function normalizeSparkAccess(input: unknown): SparkAccessResult {
       ...(ui_url && ui_platform_token ? { ui_url, ui_platform_token } : {}),
       ...(livy_url && livy_platform_token ? { livy_url, livy_platform_token } : {}),
       ...(history_url && history_platform_token ? { history_url, history_platform_token } : {}),
+      ...(worker_url && worker_platform_token ? { worker_url, worker_platform_token } : {}),
     },
     host: parsed.hostname,
   }
@@ -312,6 +423,17 @@ export function hasHistoryServer(access: unknown): boolean {
     a.history_url.trim().length > 0 &&
     typeof a.history_platform_token === 'string' &&
     a.history_platform_token.trim().length > 0
+  )
+}
+
+export function hasWorkerUi(access: unknown): boolean {
+  if (!access || typeof access !== 'object') return false
+  const a = access as Record<string, unknown>
+  return (
+    typeof a.worker_url === 'string' &&
+    a.worker_url.trim().length > 0 &&
+    typeof a.worker_platform_token === 'string' &&
+    a.worker_platform_token.trim().length > 0
   )
 }
 
@@ -352,6 +474,20 @@ export async function checkDatabaseHasHistoryServer(
     const raw = await openSecret(env, row.connection_secret)
     const payload = JSON.parse(raw)
     return hasHistoryServer(payload)
+  } catch {
+    return false
+  }
+}
+
+export async function checkDatabaseHasWorkerUi(
+  env: Env,
+  row: { kind?: string | null; connection_secret?: string | null }
+): Promise<boolean> {
+  if (row.kind !== 'spark' || !row.connection_secret) return false
+  try {
+    const raw = await openSecret(env, row.connection_secret)
+    const payload = JSON.parse(raw)
+    return hasWorkerUi(payload)
   } catch {
     return false
   }

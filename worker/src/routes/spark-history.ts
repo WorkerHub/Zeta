@@ -1,9 +1,14 @@
 import { type Context, Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { createHistoryServerSessionToken, verifyHistoryServerSessionToken } from '../lib/auth'
+import {
+  createHistoryServerSessionToken,
+  createWorkerUiSessionToken,
+  verifyHistoryServerSessionToken,
+} from '../lib/auth'
 import { tables } from '../lib/db'
 import { openSecret } from '../lib/secrets'
 import { normalizeSparkAccess } from '../lib/spark-access'
+import { rewriteSparkWorkerLink, SPARK_WORKER_MOUNT, SPARK_WORKER_SESSION_COOKIE } from '../lib/spark-worker-link'
 import { requireAuth } from '../middleware/auth'
 import { isSecure } from '../middleware/security'
 import type { DatabaseRow, Env, Variables } from '../types'
@@ -34,6 +39,8 @@ function withMount(path: string): string {
 }
 
 export function rewriteHistoryLocation(location: string, historyUrl: string, requestUrl?: string): string {
+  const workerLink = rewriteSparkWorkerLink(location)
+  if (workerLink) return workerLink
   try {
     const locUrl = new URL(location)
     const targetUrl = new URL(historyUrl)
@@ -86,6 +93,8 @@ export function rewriteHistoryLocation(location: string, historyUrl: string, req
 export function rewriteHistoryUrl(val: string, historyUrl: string, _requestUrl?: string, baseUrl?: string): string {
   if (!val || typeof val !== 'string') return val
   const trimmed = val.trim()
+  const workerLink = rewriteSparkWorkerLink(trimmed)
+  if (workerLink) return workerLink
   if (
     !trimmed ||
     trimmed.startsWith('#') ||
@@ -282,6 +291,19 @@ async function setHistoryServerSessionCookie(
   const secure = isSecure(c)
   const flags = `HttpOnly; Path=${HISTORY_MOUNT}; Max-Age=86400; SameSite=Lax${secure ? '; Secure' : ''}`
   c.header('Set-Cookie', `spark_history_session=${sessionToken}; ${flags}`)
+
+  // The History Server page emits the same executor log links into the Worker UI. Establish the
+  // Worker UI session cookie now so a later bare-navigation click on those links is authenticated.
+  const workerSessionToken = await createWorkerUiSessionToken(
+    {
+      userId: c.get('userId'),
+      role: c.get('userRole'),
+      databaseId,
+    },
+    c.env
+  )
+  const workerFlags = `HttpOnly; Path=${SPARK_WORKER_MOUNT}; Max-Age=86400; SameSite=Lax${secure ? '; Secure' : ''}`
+  c.header('Set-Cookie', `${SPARK_WORKER_SESSION_COOKIE}=${workerSessionToken}; ${workerFlags}`, { append: true })
 }
 
 export const sparkHistoryApi = new Hono<{ Bindings: Env; Variables: Variables }>()
