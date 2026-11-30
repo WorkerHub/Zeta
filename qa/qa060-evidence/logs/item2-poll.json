@@ -1,0 +1,31 @@
+{
+  "last": {
+    "id": 59,
+    "name": null,
+    "owner": null,
+    "proxyUser": null,
+    "state": "success",
+    "appId": null,
+    "appInfo": {
+      "driverLogUrl": null,
+      "sparkUiUrl": null
+    },
+    "log": [
+      "26/11/30 07:15:28 INFO MemoryStore: MemoryStore cleared",
+      "26/11/30 07:15:28 INFO BlockManager: BlockManager stopped",
+      "26/11/30 07:15:28 INFO BlockManagerMaster: BlockManagerMaster stopped",
+      "26/11/30 07:15:28 INFO OutputCommitCoordinator$OutputCommitCoordinatorEndpoint: OutputCommitCoordinator stopped!",
+      "26/11/30 07:15:28 INFO SparkContext: Successfully stopped SparkContext",
+      "QA60_PROBE_OK",
+      "26/11/30 07:15:28 INFO ShutdownHookManager: Shutdown hook called",
+      "26/11/30 07:15:28 INFO ShutdownHookManager: Deleting directory /tmp/spark-3296f390-ca1b-4c08-9c52-f1845e955363",
+      "26/11/30 07:15:28 INFO ShutdownHookManager: Deleting directory /tmp/spark-45772e34-323e-4aca-a843-4c5aa1b4b601",
+      "\nstderr: "
+    ]
+  },
+  "seen": [
+    "2s:running",
+    "8s:success"
+  ],
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0YzcyYmNkOS0xYTRmLTRmMjUtYWNjNi1iNDljMTk2MjlkYTEiLCJyb2xlIjoiYWRtaW4iLCJqdGkiOiJhYzc2NmQ1NS1iODRhLTRhY2QtYTIxNS04MDBjYTdkYTk4ZjkiLCJpYXQiOjE3OTYwMjI5MjQsImV4cCI6MTc5NjAyMzgyNCwidHlwZSI6ImFjY2VzcyIsImlzcyI6Imh0dHBzOi8vemV0YS5vbmVib3kuYXBwIiwiYXVkIjoiaHR0cHM6Ly96ZXRhLm9uZWJveS5hcHAifQ.9V8KLtg8ZOVaEfduk-gkbUWep5EuX4_Bqahxhfxm1VY"
+}

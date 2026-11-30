@@ -1,0 +1,14 @@
+[
+  {
+    "type": "error",
+    "text": "Failed to load resource: the server responded with a status of 401 ()"
+  },
+  {
+    "type": "verbose",
+    "text": "[DOM] Input elements should have autocomplete attributes (suggested: \"current-password\"): (More info: https://goo.gl/9p2vKq) %o"
+  },
+  {
+    "type": "error",
+    "text": "Connecting to 'https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/7d8fe393-8385-41ba-9a20-ecb847069923-qa60-browser-upload-1796022898446.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T071504Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=<redacted>' violates the following Content Security Policy directive: \"connect-src 'self'\". The action has been blocked."
+  }
+]

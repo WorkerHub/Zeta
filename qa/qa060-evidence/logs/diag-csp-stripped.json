@@ -1,0 +1,42 @@
+{
+  "batch": {
+    "id": "a12f4fcd-9c13-4dc9-b0fb-a251e8c2628e",
+    "batch_id": 60,
+    "state": "running",
+    "appId": null,
+    "file": "https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/e43ab3ce-fa78-4f23-a179-8dd4ff24e1b4-qa60-csp-stripped-1796022898607.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T071621Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=<redacted>",
+    "class_name": "qa60.SparkProbe",
+    "created_at": 1796022982
+  },
+  "poll": {
+    "last": {
+      "id": 60,
+      "name": null,
+      "owner": null,
+      "proxyUser": null,
+      "state": "success",
+      "appId": null,
+      "appInfo": {
+        "driverLogUrl": null,
+        "sparkUiUrl": null
+      },
+      "log": [
+        "26/11/30 07:16:29 INFO MemoryStore: MemoryStore cleared",
+        "26/11/30 07:16:29 INFO BlockManager: BlockManager stopped",
+        "26/11/30 07:16:29 INFO BlockManagerMaster: BlockManagerMaster stopped",
+        "26/11/30 07:16:29 INFO OutputCommitCoordinator$OutputCommitCoordinatorEndpoint: OutputCommitCoordinator stopped!",
+        "26/11/30 07:16:29 INFO SparkContext: Successfully stopped SparkContext",
+        "QA60_PROBE_OK",
+        "26/11/30 07:16:29 INFO ShutdownHookManager: Shutdown hook called",
+        "26/11/30 07:16:29 INFO ShutdownHookManager: Deleting directory /tmp/spark-6cb06cfa-418b-44ea-94f0-7be18be91bfe",
+        "26/11/30 07:16:29 INFO ShutdownHookManager: Deleting directory /tmp/spark-d47c0f44-b936-4bb1-8867-a391a1b06129",
+        "\nstderr: "
+      ]
+    },
+    "seen": [
+      "2s:running",
+      "8s:success"
+    ],
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0YzcyYmNkOS0xYTRmLTRmMjUtYWNjNi1iNDljMTk2MjlkYTEiLCJyb2xlIjoiYWRtaW4iLCJqdGkiOiJmNWM1YTA3Ni1kMjEyLTQyMDYtYTBiZi0zOTVlNDkwNWY5YzYiLCJpYXQiOjE3OTYwMjI5ODUsImV4cCI6MTc5NjAyMzg4NSwidHlwZSI6ImFjY2VzcyIsImlzcyI6Imh0dHBzOi8vemV0YS5vbmVib3kuYXBwIiwiYXVkIjoiaHR0cHM6Ly96ZXRhLm9uZWJveS5hcHAifQ.SR4dcShYDKCvAJRnQtX8kmXhsDLCsTaD0c2_IR3lceI"
+  }
+}

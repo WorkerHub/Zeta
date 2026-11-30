@@ -1,0 +1,15 @@
+{
+  "batch": {
+    "id": "83d16fc7-a398-4350-8667-56b83e8fc20f",
+    "batch_id": 59,
+    "state": "starting",
+    "appId": null,
+    "file": "https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/f80ae560-46fb-4d1e-8a11-701002311e26-qa60-spark-probe-v2.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T071521Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=<redacted>",
+    "class_name": "qa60.SparkProbe",
+    "created_at": 1796022921
+  },
+  "sign": {
+    "t": 1796022920677,
+    "url": "/api/jars/uploads/9e04a053-9448-45ad-ab8c-d68295e81092/sign"
+  }
+}

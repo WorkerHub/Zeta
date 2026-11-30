@@ -1,0 +1,28 @@
+{
+  "network": [
+    {
+      "t": 1796022903627,
+      "method": "POST",
+      "url": "https://zeta.pama.workers.dev/api/jars/uploads",
+      "kind": "jars-api"
+    },
+    {
+      "t": 1796022904044,
+      "method": "PUT",
+      "url": "https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/7d8fe393-8385-41ba-9a20-ecb847069923-qa60-browser-upload-1796022898446.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T071504Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=<redacted>",
+      "kind": "r2"
+    }
+  ],
+  "requestFailed": [
+    {
+      "url": "https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/7d8fe393-8385-41ba-9a20-ecb847069923-qa60-browser-upload-1796022898446.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T071504Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=<redacted>",
+      "method": "PUT",
+      "errorText": "csp"
+    }
+  ],
+  "cspConsole": {
+    "type": "error",
+    "text": "Connecting to 'https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/7d8fe393-8385-41ba-9a20-ecb847069923-qa60-browser-upload-1796022898446.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T071504Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=<redacted>' violates the following Content Security Policy directive: \"connect-src 'self'\". The action has been blocked."
+  },
+  "pageAlert": "Upload failed"
+}

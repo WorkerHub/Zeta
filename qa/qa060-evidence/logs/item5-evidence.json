@@ -1,0 +1,52 @@
+{
+  "qaList": {
+    "results": [
+      {
+        "id": "0a4fed8b-11f1-4fe9-b2ce-c6c633f3842d",
+        "filename": "qa60-browser-upload-probe.jar",
+        "size_bytes": 2673,
+        "expires_at": 1796627191,
+        "created_at": 1796022391
+      },
+      {
+        "id": "9e04a053-9448-45ad-ab8c-d68295e81092",
+        "filename": "qa60-spark-probe-v2.jar",
+        "size_bytes": 2519,
+        "expires_at": 1796627135,
+        "created_at": 1796022335
+      },
+      {
+        "id": "d390a9ef-c174-47df-a0a0-471aeea16d62",
+        "filename": "qa60-spark-probe-v2.jar",
+        "size_bytes": 2519,
+        "expires_at": 1796627030,
+        "created_at": 1796022230
+      },
+      {
+        "id": "0c685d6a-d7cb-46bf-a55c-2f0ac1461f15",
+        "filename": "qa60-spark-probe.jar",
+        "size_bytes": 2477,
+        "expires_at": 1796626356,
+        "created_at": 1796021556
+      }
+    ]
+  },
+  "otherList": {
+    "results": [
+      {
+        "id": "2f7fec83-4fe6-4d98-9e76-d07dfc6f01ba",
+        "filename": "qa60-other-user.jar",
+        "size_bytes": 2666,
+        "expires_at": 1796627752,
+        "created_at": 1796022952
+      }
+    ]
+  },
+  "signOther": {
+    "status": 404,
+    "json": {
+      "error": "Not found"
+    },
+    "raw": "{\"error\":\"Not found\"}"
+  }
+}
