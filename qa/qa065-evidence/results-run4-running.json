@@ -1,0 +1,135 @@
+{
+  "startedAt": "2026-11-30T09:37:32.298Z",
+  "steps": [
+    {
+      "name": "login",
+      "at": "2026-11-30T09:37:37.735Z",
+      "ok": true
+    },
+    {
+      "name": "submit-attempt",
+      "at": "2026-11-30T09:37:38.750Z",
+      "attempt": 1,
+      "status": 201,
+      "batch_id": 74
+    },
+    {
+      "name": "log-pull-while-running",
+      "at": "2026-11-30T09:37:42.962Z",
+      "status": 200,
+      "lines": 44,
+      "archived": false,
+      "runningAt": "2026-11-30T09:37:42.143Z"
+    },
+    {
+      "name": "registry-row",
+      "at": "2026-11-30T09:37:44.257Z",
+      "batch_id": 74,
+      "state": "running",
+      "appId": "app-20261130093741-0004"
+    },
+    {
+      "name": "running-window-entered",
+      "at": "2026-11-30T09:39:56.278Z",
+      "bid": 74,
+      "appId": "app-20261130093741-0004"
+    },
+    {
+      "name": "row-probe",
+      "at": "2026-11-30T09:40:03.493Z",
+      "selector": "tbody tr:has(.badge-warning)",
+      "index": 0,
+      "matched": true,
+      "drawerHead": "Driver Log · #74Loading…"
+    },
+    {
+      "name": "spark-ui-button",
+      "at": "2026-11-30T09:40:03.553Z",
+      "visible": true
+    },
+    {
+      "name": "popup-opened",
+      "at": "2026-11-30T09:40:11.742Z",
+      "url": "https://zeta.pama.workers.dev/spark-history/history/app-20261130093741-0004/jobs/",
+      "title": "Spark Pi - Spark Jobs"
+    },
+    {
+      "name": "popup-shows-my-app",
+      "at": "2026-11-30T09:40:11.790Z",
+      "appId": "app-20261130093741-0004",
+      "appPageShows": true
+    },
+    {
+      "name": "executors-nav",
+      "at": "2026-11-30T09:40:11.793Z",
+      "visible": true
+    },
+    {
+      "name": "executors-page",
+      "at": "2026-11-30T09:40:22.960Z",
+      "url": "https://zeta.pama.workers.dev/spark-history/history/app-20261130093741-0004/executors/",
+      "title": "Spark Pi - Executors"
+    },
+    {
+      "name": "executors-log-links",
+      "at": "2026-11-30T09:40:23.009Z",
+      "count": 2,
+      "links": [
+        {
+          "href": "/spark-worker/logPage/?appId=app-20261130093741-0004&executorId=0&logType=stdout",
+          "text": "stdout"
+        },
+        {
+          "href": "/spark-worker/logPage/?appId=app-20261130093741-0004&executorId=0&logType=stderr",
+          "text": "stderr"
+        }
+      ],
+      "htmlCarrier": {
+        "has_spark8082": false,
+        "spark8082_count": 0,
+        "has_spark_worker": true
+      }
+    },
+    {
+      "name": "links-rewritten-verdict",
+      "at": "2026-11-30T09:40:23.009Z",
+      "ok": true
+    },
+    {
+      "name": "stdout-click",
+      "at": "2026-11-30T09:40:37.041Z",
+      "logType": "stdout",
+      "present": true,
+      "href": "/spark-worker/logPage/?appId=app-20261130093741-0004&executorId=0&logType=stdout",
+      "landedUrl": "https://zeta.pama.workers.dev/spark-worker/logPage/?appId=app-20261130093741-0004&executorId=0&logType=stdout",
+      "landedOnWorkerMount": true,
+      "notInternalHost": true,
+      "bodyLen": 238,
+      "bodyHead": " 3.5.3 stdout log page for app-20261130093741-0004/0 Back to Master Showing 0 Bytes: 0 - 0 of 0 Top of Log End of Log Load New window.onload = initLogPage('?appId=app-20261130093741-0004&executorId=0&logType=stdout', 0, 0, 0, 0, 102400); "
+    },
+    {
+      "name": "stderr-click",
+      "at": "2026-11-30T09:40:57.602Z",
+      "logType": "stderr",
+      "present": true,
+      "href": "/spark-worker/logPage/?appId=app-20261130093741-0004&executorId=0&logType=stderr",
+      "landedUrl": "https://zeta.pama.workers.dev/spark-worker/logPage/?appId=app-20261130093741-0004&executorId=0&logType=stderr",
+      "landedOnWorkerMount": true,
+      "notInternalHost": true,
+      "bodyLen": 102689,
+      "bodyHead": " 3.5.3 stderr log page for app-20261130093741-0004/0 Back to Master Showing 102400 Bytes: 14579153 - 14681553 of 14681553 Load More INFO Executor: Finished task 54373.0 in stage 0.0 (TID 54373). 883 bytes result sent to driver 26/11/30 09:40:36 INFO Executor: Running task 54374.0 in stage 0.0 (TID 54374) 26/11/30 09:40:36 INFO CoarseGrainedExecutorBackend: Got assigned task 54375 26/11/30 09:40:36 INFO Executor: Running task 54375.0 in stage 0.0 (TID 54375) 26/11/30 09:40:36 INFO Executor: Finis"
+    },
+    {
+      "name": "captured-json",
+      "at": "2026-11-30T09:40:57.602Z"
+    },
+    {
+      "name": "cleanup-kill",
+      "at": "2026-11-30T09:40:58.863Z",
+      "status": 200,
+      "body": "{\"status\":\"killed\"}"
+    }
+  ],
+  "myBatch": 74,
+  "finishedAt": "2026-11-30T09:40:58.863Z"
+}

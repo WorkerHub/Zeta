@@ -1,0 +1,211 @@
+{
+  "startedAt": "2026-11-30T09:25:55.937Z",
+  "deployedHead": "edc7984c975b0ebb4c53142b0c66ea3df7e4a927",
+  "steps": [
+    {
+      "name": "unauth-worker-logpage",
+      "at": "2026-11-30T09:25:56.849Z",
+      "status": 401,
+      "body": "{\"error\":\"Unauthorized\"}"
+    },
+    {
+      "name": "unauth-worker-root",
+      "at": "2026-11-30T09:25:57.605Z",
+      "status": 401,
+      "body": "{\"error\":\"Unauthorized\"}"
+    },
+    {
+      "name": "unauth-worker-session-post",
+      "at": "2026-11-30T09:25:58.217Z",
+      "status": 401,
+      "body": "{\"error\":\"Unauthorized\"}"
+    },
+    {
+      "name": "unauth-history-session-post",
+      "at": "2026-11-30T09:25:58.748Z",
+      "status": 401,
+      "body": "{\"error\":\"Unauthorized\"}"
+    },
+    {
+      "name": "login",
+      "at": "2026-11-30T09:26:02.902Z",
+      "url": "https://zeta.pama.workers.dev/query"
+    },
+    {
+      "name": "token",
+      "at": "2026-11-30T09:26:03.660Z",
+      "ok": true
+    },
+    {
+      "0": {
+        "id": "ddda2673-29d0-4292-af9f-ea51c0e653c1",
+        "name": "Apollo",
+        "kind": "spark",
+        "has_spark_ui": true,
+        "has_history_server": true,
+        "has_worker_ui": true
+      },
+      "1": {
+        "id": "cb159d84-b22f-4b2e-83c0-478607957eb4",
+        "name": "Apple",
+        "kind": "postgres",
+        "has_spark_ui": false,
+        "has_history_server": false,
+        "has_worker_ui": false
+      },
+      "2": {
+        "id": "a30955da-b84f-4f11-9d49-bc730c7db2a5",
+        "name": "Bubble",
+        "kind": "postgres",
+        "has_spark_ui": false,
+        "has_history_server": false,
+        "has_worker_ui": false
+      },
+      "3": {
+        "id": "05161753-810d-4be2-a212-ad9a67d0d7e4",
+        "name": "Deer",
+        "kind": "sqlite",
+        "has_spark_ui": false,
+        "has_history_server": false,
+        "has_worker_ui": false
+      },
+      "4": {
+        "id": "fd0a7778-9eb6-4e96-921a-0f7faff8f3ad",
+        "name": "Moss",
+        "kind": "postgres",
+        "has_spark_ui": false,
+        "has_history_server": false,
+        "has_worker_ui": false
+      },
+      "5": {
+        "id": "dd12e13d-aedc-4fa1-aad8-a01e64e1bb52",
+        "name": "Tree",
+        "kind": "mysql",
+        "has_spark_ui": false,
+        "has_history_server": false,
+        "has_worker_ui": false
+      },
+      "6": {
+        "id": "237da069-3715-4a4a-91ec-d18ae25689b1",
+        "name": "Workerhub",
+        "kind": "sqlite",
+        "has_spark_ui": false,
+        "has_history_server": false,
+        "has_worker_ui": false
+      },
+      "name": "databases",
+      "at": "2026-11-30T09:26:04.074Z"
+    },
+    {
+      "name": "apollo-registration",
+      "at": "2026-11-30T09:26:04.074Z",
+      "id": "ddda2673-29d0-4292-af9f-ea51c0e653c1",
+      "has_worker_ui": true,
+      "worker_ui_filled": true
+    },
+    {
+      "name": "spark-worker-session",
+      "at": "2026-11-30T09:26:04.489Z",
+      "status": 204,
+      "cookie": {
+        "path": "/spark-worker",
+        "httpOnly": true,
+        "sameSite": "Lax"
+      }
+    },
+    {
+      "name": "worker-mount-root",
+      "at": "2026-11-30T09:26:05.663Z",
+      "status": 200,
+      "contentType": "text/html;charset=utf-8",
+      "title": "Spark Worker at spark:46827",
+      "len": 3539,
+      "has_spark8082": false,
+      "head": "<!DOCTYPE html><html> <head> <meta http-equiv=\"Content-type\" content=\"text/html; charset=utf-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"/><link rel=\"stylesheet\" href=\"/spar"
+    },
+    {
+      "name": "spark-history-session",
+      "at": "2026-11-30T09:26:06.075Z",
+      "status": 204,
+      "cookieNames": [
+        "spark_history_session (Path=/spark-history)",
+        "spark_worker_session (Path=/spark-worker)"
+      ]
+    },
+    {
+      "name": "shs-applications",
+      "at": "2026-11-30T09:26:06.661Z",
+      "status": 200,
+      "count": 63,
+      "latest": [
+        {
+          "id": "app-20261129093308-0004",
+          "name": "Spark Pi",
+          "completed": true
+        },
+        {
+          "id": "app-20261129093217-0003",
+          "name": "Spark Pi",
+          "completed": true
+        },
+        {
+          "id": "app-20261129092110-0002",
+          "name": "Spark Pi",
+          "completed": true
+        },
+        {
+          "id": "app-20261129090013-0001",
+          "name": "Spark Pi",
+          "completed": true
+        },
+        {
+          "id": "app-20261129073329-0000",
+          "name": "Spark Pi",
+          "completed": true
+        }
+      ]
+    },
+    {
+      "name": "shs-allexecutors",
+      "at": "2026-11-30T09:26:07.265Z",
+      "appId": "app-20261130080444-0019",
+      "status": 200,
+      "raw_has_spark8082": false,
+      "raw_has_worker_mount": true,
+      "executorLogs": [
+        {
+          "id": "0",
+          "executorLogs": {
+            "stdout": "/spark-worker/logPage/?appId=app-20261130080444-0019&executorId=0&logType=stdout",
+            "stderr": "/spark-worker/logPage/?appId=app-20261130080444-0019&executorId=0&logType=stderr"
+          }
+        },
+        {
+          "id": "driver",
+          "executorLogs": {}
+        }
+      ]
+    },
+    {
+      "name": "json-rewrite-verdict",
+      "at": "2026-11-30T09:26:07.265Z",
+      "ok": true,
+      "note": "allexecutors 经反代返回的 executorLogs 已改写为 /spark-worker 且无 spark:8082 残留"
+    },
+    {
+      "name": "worker-logpage-direct",
+      "at": "2026-11-30T09:26:07.876Z",
+      "appId": "app-20261130080444-0019",
+      "status": 200,
+      "contentType": "text/html;charset=utf-8",
+      "len": 12646,
+      "mentionsApp": true,
+      "has_spark8082": false,
+      "textHead": " setUIRoot('/spark-worker') stderr log page for app-20261130080444-0019/0 3.5.3 stderr log page for app-20261130080444-0019/0 Back to Master Showing 9340 Bytes: 0 - 9340 of 9340 Load More Spark Executor Command: &quot;/opt/java/openjdk/bin/java&quot; &quot;-cp&quot; &quot;/opt/spark/conf:/opt/spark/"
+    }
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 ()"
+  ],
+  "finishedAt": "2026-11-30T09:26:07.906Z"
+}

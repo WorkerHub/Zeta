@@ -1,0 +1,95 @@
+{
+  "startedAt": "2026-11-30T06:27:35.976Z",
+  "myBatch": 50,
+  "steps": [
+    {
+      "name": "login",
+      "at": "2026-11-30T06:27:42.168Z",
+      "ok": true
+    },
+    {
+      "name": "success-rows",
+      "at": "2026-11-30T06:27:49.005Z",
+      "count": 8
+    },
+    {
+      "name": "row-probe",
+      "at": "2026-11-30T06:27:49.978Z",
+      "index": 0,
+      "matched": true,
+      "drawerHead": "Driver Log · #50stdout: 26/11/30 06:25:16 INFO SparkContext: Running Spark versi"
+    },
+    {
+      "name": "spark-ui-button",
+      "at": "2026-11-30T06:27:49.985Z",
+      "visible": true
+    },
+    {
+      "name": "popup-opened",
+      "at": "2026-11-30T06:27:57.035Z",
+      "url": "https://zeta.pama.workers.dev/spark-history/history/app-20261130062517-0001/jobs/",
+      "title": "Spark Pi - Spark Jobs",
+      "hsSessionCalls": [
+        {
+          "status": 204,
+          "url": "https://zeta.pama.workers.dev/api/spark-history/session"
+        }
+      ]
+    },
+    {
+      "name": "executors-nav",
+      "at": "2026-11-30T06:27:57.098Z",
+      "visible": true
+    },
+    {
+      "name": "executors-page",
+      "at": "2026-11-30T06:28:05.175Z",
+      "url": "https://zeta.pama.workers.dev/spark-history/history/app-20261130062517-0001/executors/",
+      "title": "Spark Pi - Executors"
+    },
+    {
+      "name": "executors-log-links",
+      "at": "2026-11-30T06:28:05.228Z",
+      "count": 2,
+      "links": [
+        {
+          "href": "http://spark:8082/logPage/?appId=app-20261130062517-0001&executorId=0&logType=stdout",
+          "text": "stdout"
+        },
+        {
+          "href": "http://spark:8082/logPage/?appId=app-20261130062517-0001&executorId=0&logType=stderr",
+          "text": "stderr"
+        }
+      ],
+      "htmlCarrier": {
+        "len": 41102,
+        "has_spark8082": true,
+        "spark8082_count": 2,
+        "has_spark_worker": false,
+        "has_logPage": true
+      }
+    },
+    {
+      "name": "stdout-click",
+      "at": "2026-11-30T06:28:09.249Z",
+      "present": true,
+      "href": "http://spark:8082/logPage/?appId=app-20261130062517-0001&executorId=0&logType=stdout",
+      "landedUrl": "http://spark:8082/logPage/?appId=app-20261130062517-0001&executorId=0&logType=stdout",
+      "landedTitle": "",
+      "bodyText": ""
+    },
+    {
+      "name": "captured-json",
+      "at": "2026-11-30T06:28:09.275Z"
+    },
+    {
+      "0": {
+        "url": "https://zeta.pama.workers.dev/api/profile/theme-color",
+        "error": "net::ERR_ABORTED"
+      },
+      "name": "failed-requests",
+      "at": "2026-11-30T06:28:09.275Z"
+    }
+  ],
+  "finishedAt": "2026-11-30T06:28:09.275Z"
+}

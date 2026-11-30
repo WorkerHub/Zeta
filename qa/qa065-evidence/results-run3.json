@@ -1,0 +1,113 @@
+{
+  "startedAt": "2026-11-30T06:29:37.590Z",
+  "steps": [
+    {
+      "name": "login",
+      "at": "2026-11-30T06:29:44.399Z",
+      "ok": true
+    },
+    {
+      "name": "submit-attempt",
+      "at": "2026-11-30T06:29:45.606Z",
+      "attempt": 1,
+      "status": 201,
+      "batch_id": 51
+    },
+    {
+      "name": "log-pull-while-running",
+      "at": "2026-11-30T06:29:49.968Z",
+      "status": 200,
+      "lines": 57,
+      "archived": false
+    },
+    {
+      "name": "registry-row",
+      "at": "2026-11-30T06:29:50.957Z",
+      "batch_id": 51,
+      "state": "running",
+      "appId": "app-20261130062947-0002"
+    },
+    {
+      "name": "row-probe",
+      "at": "2026-11-30T06:32:11.265Z",
+      "selector": "tbody tr:has(.badge-warning)",
+      "index": 0,
+      "matched": true,
+      "drawerHead": "Driver Log · #51Loading…"
+    },
+    {
+      "name": "spark-ui-button",
+      "at": "2026-11-30T06:32:11.336Z",
+      "visible": true
+    },
+    {
+      "name": "popup-opened",
+      "at": "2026-11-30T06:32:26.607Z",
+      "url": "https://zeta.pama.workers.dev/spark-history/history/app-20261130062947-0002/jobs/",
+      "title": "Spark Pi - Spark Jobs",
+      "hsSessionCalls": [
+        {
+          "status": 204,
+          "url": "https://zeta.pama.workers.dev/api/spark-history/session"
+        }
+      ]
+    },
+    {
+      "name": "executors-nav",
+      "at": "2026-11-30T06:32:26.668Z",
+      "visible": true
+    },
+    {
+      "name": "executors-page",
+      "at": "2026-11-30T06:32:49.772Z",
+      "url": "https://zeta.pama.workers.dev/spark-history/history/app-20261130062947-0002/executors/",
+      "title": "Spark Pi - Executors"
+    },
+    {
+      "name": "executors-log-links",
+      "at": "2026-11-30T06:32:49.850Z",
+      "count": 2,
+      "links": [
+        {
+          "href": "http://spark:8082/logPage/?appId=app-20261130062947-0002&executorId=0&logType=stdout",
+          "text": "stdout"
+        },
+        {
+          "href": "http://spark:8082/logPage/?appId=app-20261130062947-0002&executorId=0&logType=stderr",
+          "text": "stderr"
+        }
+      ],
+      "htmlCarrier": {
+        "len": 41283,
+        "has_spark8082": true,
+        "spark8082_count": 2,
+        "has_spark_worker": false,
+        "has_logPage": true
+      }
+    },
+    {
+      "name": "stdout-click",
+      "at": "2026-11-30T06:32:54.209Z",
+      "present": true,
+      "href": "http://spark:8082/logPage/?appId=app-20261130062947-0002&executorId=0&logType=stdout",
+      "landedUrl": "http://spark:8082/logPage/?appId=app-20261130062947-0002&executorId=0&logType=stdout",
+      "landedTitle": "",
+      "bodyText": ""
+    },
+    {
+      "name": "captured-json",
+      "at": "2026-11-30T06:32:54.227Z"
+    },
+    {
+      "name": "cleanup-kill",
+      "at": "2026-11-30T06:32:55.355Z",
+      "status": 200,
+      "body": "{\"status\":\"killed\"}"
+    },
+    {
+      "name": "failed-requests",
+      "at": "2026-11-30T06:32:55.355Z"
+    }
+  ],
+  "finishedAt": "2026-11-30T06:32:55.355Z"
+}

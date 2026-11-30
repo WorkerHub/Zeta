@@ -1,0 +1,217 @@
+{
+  "startedAt": "2026-11-30T09:35:47.321Z",
+  "steps": [
+    {
+      "name": "login",
+      "at": "2026-11-30T09:35:52.613Z",
+      "ok": true
+    },
+    {
+      "name": "submit-attempt",
+      "at": "2026-11-30T09:35:53.877Z",
+      "attempt": 1,
+      "status": 201,
+      "batch_id": 73
+    },
+    {
+      "name": "log-pull-while-running",
+      "at": "2026-11-30T09:35:58.625Z",
+      "status": 200,
+      "lines": 57,
+      "archived": false
+    },
+    {
+      "name": "registry-row",
+      "at": "2026-11-30T09:35:59.854Z",
+      "batch_id": 73,
+      "state": "running",
+      "appId": "app-20261130093556-0003"
+    },
+    {
+      "name": "batch-terminal",
+      "at": "2026-11-30T09:36:03.219Z",
+      "state": "success",
+      "appId": "app-20261130093556-0003"
+    },
+    {
+      "name": "shs-ready",
+      "at": "2026-11-30T09:36:42.425Z",
+      "shsReady": false,
+      "appId": "app-20261130093556-0003"
+    },
+    {
+      "name": "row-probe",
+      "at": "2026-11-30T09:36:49.625Z",
+      "index": 0,
+      "matched": true,
+      "drawerHead": "Driver Log · #73stdout: 26/11/30 09:35:55 INFO SparkContext: Running Spark versi"
+    },
+    {
+      "name": "spark-ui-button",
+      "at": "2026-11-30T09:36:49.629Z",
+      "visible": true
+    },
+    {
+      "name": "popup-opened",
+      "at": "2026-11-30T09:36:55.906Z",
+      "url": "https://zeta.pama.workers.dev/spark-history/history/app-20261130093556-0003/jobs/",
+      "title": "Spark Pi - Spark Jobs"
+    },
+    {
+      "name": "popup-shows-my-app",
+      "at": "2026-11-30T09:36:55.972Z",
+      "appId": "app-20261130093556-0003",
+      "appPageShows": true
+    },
+    {
+      "name": "executors-nav",
+      "at": "2026-11-30T09:36:55.976Z",
+      "visible": true
+    },
+    {
+      "name": "executors-page",
+      "at": "2026-11-30T09:37:03.688Z",
+      "url": "https://zeta.pama.workers.dev/spark-history/history/app-20261130093556-0003/executors/",
+      "title": "Spark Pi - Executors"
+    },
+    {
+      "name": "executors-log-links",
+      "at": "2026-11-30T09:37:03.739Z",
+      "count": 2,
+      "links": [
+        {
+          "href": "/spark-worker/logPage/?appId=app-20261130093556-0003&executorId=0&logType=stdout",
+          "text": "stdout"
+        },
+        {
+          "href": "/spark-worker/logPage/?appId=app-20261130093556-0003&executorId=0&logType=stderr",
+          "text": "stderr"
+        }
+      ],
+      "htmlCarrier": {
+        "has_spark8082": false,
+        "spark8082_count": 0,
+        "has_spark_worker": true
+      }
+    },
+    {
+      "name": "links-rewritten-verdict",
+      "at": "2026-11-30T09:37:03.739Z",
+      "ok": true
+    },
+    {
+      "name": "stdout-click",
+      "at": "2026-11-30T09:37:15.808Z",
+      "logType": "stdout",
+      "present": true,
+      "href": "/spark-worker/logPage/?appId=app-20261130093556-0003&executorId=0&logType=stdout",
+      "landedUrl": "https://zeta.pama.workers.dev/spark-worker/logPage/?appId=app-20261130093556-0003&executorId=0&logType=stdout",
+      "landedOnWorkerMount": true,
+      "notInternalHost": true,
+      "bodyLen": 238,
+      "bodyHead": " 3.5.3 stdout log page for app-20261130093556-0003/0 Back to Master Showing 0 Bytes: 0 - 0 of 0 Top of Log End of Log Load New window.onload = initLogPage('?appId=app-20261130093556-0003&executorId=0&logType=stdout', 0, 0, 0, 0, 102400); "
+    },
+    {
+      "name": "stderr-click",
+      "at": "2026-11-30T09:37:25.802Z",
+      "logType": "stderr",
+      "present": true,
+      "href": "/spark-worker/logPage/?appId=app-20261130093556-0003&executorId=0&logType=stderr",
+      "landedUrl": "https://zeta.pama.workers.dev/spark-worker/logPage/?appId=app-20261130093556-0003&executorId=0&logType=stderr",
+      "landedOnWorkerMount": true,
+      "notInternalHost": true,
+      "bodyLen": 9592,
+      "bodyHead": " 3.5.3 stderr log page for app-20261130093556-0003/0 Back to Master Showing 9341 Bytes: 0 - 9341 of 9341 Top of Log Spark Executor Command: \"/opt/java/openjdk/bin/java\" \"-cp\" \"/opt/spark/conf:/opt/spark/jars/*\" \"-Xmx1024M\" \"-Dspark.driver.port=40361\" \"-Djava.net.preferIPv6Addresses=false\" \"-XX:+IgnoreUnrecognizedVMOptions\" \"--add-opens=java.base/java.lang=ALL-UNNAMED\" \"--add-opens=java.base/java.lang.invoke=ALL-UNNAMED\" \"--add-opens=java.base/java.lang.reflect=ALL-UNNAMED\" \"--add-opens=java.base"
+    },
+    {
+      "0": {
+        "url": "https://zeta.pama.workers.dev/spark-history/api/v1/applications/app-20261130093556-0003/allexecutors",
+        "status": 401,
+        "has_spark8082": false,
+        "has_worker_mount": false,
+        "executorLogs_sample": null
+      },
+      "1": {
+        "url": "https://zeta.pama.workers.dev/spark-history/api/v1/applications/app-20261130093556-0003/allexecutors",
+        "status": 401,
+        "has_spark8082": false,
+        "has_worker_mount": false,
+        "executorLogs_sample": null
+      },
+      "2": {
+        "url": "https://zeta.pama.workers.dev/spark-history/api/v1/applications/app-20261130093556-0003/allexecutors",
+        "status": 401,
+        "has_spark8082": false,
+        "has_worker_mount": false,
+        "executorLogs_sample": null
+      },
+      "3": {
+        "url": "https://zeta.pama.workers.dev/spark-history/api/v1/applications/app-20261130093556-0003/allexecutors",
+        "status": 401,
+        "has_spark8082": false,
+        "has_worker_mount": false,
+        "executorLogs_sample": null
+      },
+      "4": {
+        "url": "https://zeta.pama.workers.dev/spark-history/api/v1/applications/app-20261130093556-0003/allexecutors",
+        "status": 401,
+        "has_spark8082": false,
+        "has_worker_mount": false,
+        "executorLogs_sample": null
+      },
+      "5": {
+        "url": "https://zeta.pama.workers.dev/spark-history/api/v1/applications/app-20261130093556-0003/allexecutors",
+        "status": 401,
+        "has_spark8082": false,
+        "has_worker_mount": false,
+        "executorLogs_sample": null
+      },
+      "6": {
+        "url": "https://zeta.pama.workers.dev/spark-history/api/v1/applications/app-20261130093556-0003/allexecutors",
+        "status": 401,
+        "has_spark8082": false,
+        "has_worker_mount": false,
+        "executorLogs_sample": null
+      },
+      "7": {
+        "url": "https://zeta.pama.workers.dev/spark-history/api/v1/applications/app-20261130093556-0003/allexecutors",
+        "status": 401,
+        "has_spark8082": false,
+        "has_worker_mount": false,
+        "executorLogs_sample": null
+      },
+      "8": {
+        "url": "https://zeta.pama.workers.dev/spark-history/api/v1/applications/app-20261130093556-0003/allexecutors",
+        "status": 401,
+        "has_spark8082": false,
+        "has_worker_mount": false,
+        "executorLogs_sample": null
+      },
+      "9": {
+        "url": "https://zeta.pama.workers.dev/spark-history/api/v1/applications/app-20261130093556-0003/allexecutors",
+        "status": 401,
+        "has_spark8082": false,
+        "has_worker_mount": false,
+        "executorLogs_sample": null
+      },
+      "10": {
+        "url": "https://zeta.pama.workers.dev/spark-history/api/v1/applications/app-20261130093556-0003/allexecutors",
+        "status": 401,
+        "has_spark8082": false,
+        "has_worker_mount": false,
+        "executorLogs_sample": null
+      },
+      "11": {
+        "url": "https://zeta.pama.workers.dev/spark-history/api/v1/applications/app-20261130093556-0003/allexecutors",
+        "status": 401,
+        "has_spark8082": false,
+        "has_worker_mount": false,
+        "executorLogs_sample": null
+      },
+      "name": "captured-json",
+      "at": "2026-11-30T09:37:25.802Z"
+    }
+  ],
+  "myBatch": 73,
+  "finishedAt": "2026-11-30T09:37:25.803Z"
+}

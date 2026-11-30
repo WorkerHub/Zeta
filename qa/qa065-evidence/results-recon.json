@@ -1,0 +1,1055 @@
+{
+  "startedAt": "2026-11-30T06:16:57.848Z",
+  "steps": [
+    {
+      "name": "unauth-probe",
+      "at": "2026-11-30T06:16:59.192Z",
+      "status": 401,
+      "body": "{\"error\":\"Unauthorized\"}"
+    },
+    {
+      "name": "login",
+      "at": "2026-11-30T06:17:04.749Z",
+      "url": "https://zeta.pama.workers.dev/query"
+    },
+    {
+      "name": "token",
+      "at": "2026-11-30T06:17:05.629Z",
+      "ok": true
+    },
+    {
+      "name": "databases",
+      "at": "2026-11-30T06:17:06.215Z",
+      "status": 200,
+      "rows": [
+        {
+          "id": "ddda2673-29d0-4292-af9f-ea51c0e653c1",
+          "name": "Apollo",
+          "kind": "spark",
+          "has_spark_ui": true,
+          "has_history_server": true,
+          "has_worker_ui": false
+        },
+        {
+          "id": "cb159d84-b22f-4b2e-83c0-478607957eb4",
+          "name": "Apple",
+          "kind": "postgres",
+          "has_spark_ui": false,
+          "has_history_server": false,
+          "has_worker_ui": false
+        },
+        {
+          "id": "a30955da-b84f-4f11-9d49-bc730c7db2a5",
+          "name": "Bubble",
+          "kind": "postgres",
+          "has_spark_ui": false,
+          "has_history_server": false,
+          "has_worker_ui": false
+        },
+        {
+          "id": "05161753-810d-4be2-a212-ad9a67d0d7e4",
+          "name": "Deer",
+          "kind": "sqlite",
+          "has_spark_ui": false,
+          "has_history_server": false,
+          "has_worker_ui": false
+        },
+        {
+          "id": "fd0a7778-9eb6-4e96-921a-0f7faff8f3ad",
+          "name": "Moss",
+          "kind": "postgres",
+          "has_spark_ui": false,
+          "has_history_server": false,
+          "has_worker_ui": false
+        },
+        {
+          "id": "dd12e13d-aedc-4fa1-aad8-a01e64e1bb52",
+          "name": "Tree",
+          "kind": "mysql",
+          "has_spark_ui": false,
+          "has_history_server": false,
+          "has_worker_ui": false
+        },
+        {
+          "id": "237da069-3715-4a4a-91ec-d18ae25689b1",
+          "name": "Workerhub",
+          "kind": "sqlite",
+          "has_spark_ui": false,
+          "has_history_server": false,
+          "has_worker_ui": false
+        }
+      ]
+    },
+    {
+      "name": "Apollo",
+      "at": "2026-11-30T06:17:06.215Z",
+      "id": "ddda2673-29d0-4292-af9f-ea51c0e653c1",
+      "has_worker_ui": false,
+      "has_history_server": true
+    },
+    {
+      "name": "batches",
+      "at": "2026-11-30T06:17:06.869Z",
+      "status": 200,
+      "rows": {
+        "results": [
+          {
+            "id": "9fdb235c-dff9-4e18-96fa-e162092d1f1e",
+            "batch_id": 43,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947956,
+            "state": "success",
+            "appId": null
+          },
+          {
+            "id": "7536783f-298f-47da-920e-774d8f11b4a3",
+            "batch_id": 42,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947823,
+            "state": "success",
+            "appId": null
+          },
+          {
+            "id": "b934bf30-7085-4abf-bb35-41569d574e7f",
+            "batch_id": 41,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947802,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "78c6c4b8-2723-4f7f-94f3-370fcc65bf78",
+            "batch_id": 40,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947775,
+            "state": "success",
+            "appId": null
+          },
+          {
+            "id": "0479e174-a65b-4a0b-b6ce-4c7828081db6",
+            "batch_id": 39,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947753,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "92af1bcf-b73d-4df7-9a67-bee383c78d47",
+            "batch_id": 38,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947725,
+            "state": "success",
+            "appId": null
+          },
+          {
+            "id": "f8bceb4e-fe4f-4e3c-8cfe-f5372c5489e3",
+            "batch_id": 37,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947702,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "b43592cb-41f0-4d25-a644-4d1127714052",
+            "batch_id": 36,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947671,
+            "state": "success",
+            "appId": null
+          },
+          {
+            "id": "31a13acf-2ee5-40a5-b318-5894199b3c49",
+            "batch_id": 35,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947649,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "4a21819b-49b0-4334-b336-94e3aabbc1bc",
+            "batch_id": 34,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947622,
+            "state": "success",
+            "appId": null
+          },
+          {
+            "id": "f72c87fa-b5d3-46e3-bea4-246a194f6a61",
+            "batch_id": 33,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947600,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "3ae658f7-5966-482b-9563-e7d77c02fd7c",
+            "batch_id": 32,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947573,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "155aacd2-ae4d-4d8f-9efd-151c6f0f43e9",
+            "batch_id": 31,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947551,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "bfccb27a-9f10-43f1-89f8-8ab381394efd",
+            "batch_id": 30,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947525,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "b4b41773-2fde-4bd1-9871-6068f161e88d",
+            "batch_id": 29,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947503,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "dc6f9453-5f42-405f-a5b5-16ef83496bfe",
+            "batch_id": 28,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947464,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "083a454d-ff2e-4511-948e-108616b30889",
+            "batch_id": 27,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947442,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "c1fd3f26-0c20-479d-9ab6-025560ae7d0f",
+            "batch_id": 26,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947414,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "76df2db4-d2ab-40bf-873c-b37febbe6166",
+            "batch_id": 25,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947392,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "8b7a25a4-ed96-4cf7-a2e9-2611f5193f95",
+            "batch_id": 24,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947362,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "7592e16f-2c7d-4d0a-bd94-b3408069ef46",
+            "batch_id": 23,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947340,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "5ca186a0-9226-4240-88d4-852dcfe6b14a",
+            "batch_id": 22,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947314,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "aa84b602-df53-45c4-83b9-53b7dd6f3168",
+            "batch_id": 21,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947292,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "77ab233a-a735-4f82-a5c8-a2307f0f4204",
+            "batch_id": 20,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947262,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "bdf4ac92-7e2b-4afd-8d51-ba2439b4febd",
+            "batch_id": 19,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947240,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "a5a61856-a371-4490-9cb8-6126504132b4",
+            "batch_id": 18,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947054,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "98559058-4efa-4c1f-bd23-53525d8d9d80",
+            "batch_id": 17,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795947005,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "0de56b00-3b0a-4fcf-aa98-0c6ca05dc569",
+            "batch_id": 16,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795946982,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "a00d8ee7-bd90-4a3c-a5cb-a6ef278ee18b",
+            "batch_id": 15,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795946831,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "1f4f5a36-7625-4ce2-a4d1-38115fad52ce",
+            "batch_id": 14,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795945647,
+            "state": "unknown",
+            "appId": "app-20261129094730-0000"
+          },
+          {
+            "id": "370e11d8-154a-4439-a7e6-7498dc2975bf",
+            "batch_id": 13,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795945207,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "3366c781-5ede-471a-9ba0-f0d72c07a71d",
+            "batch_id": 12,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795945138,
+            "state": "unknown",
+            "appId": "app-20261129093901-0008"
+          },
+          {
+            "id": "b5dce333-03dd-4c42-9c85-4777b42ea96e",
+            "batch_id": 11,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795944983,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "f20f5c94-d08a-4928-87b5-0a84392456bc",
+            "batch_id": 10,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795944841,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "a4cdf452-c2ea-48ef-aa5b-b245f8669289",
+            "batch_id": 9,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795944823,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "b3abbce2-9c5f-4363-b4a8-a3ddc02de758",
+            "batch_id": 8,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795944785,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "391e88c1-a3cb-490d-8a50-94d6f07f7376",
+            "batch_id": 7,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795944734,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "6c156690-6f37-4b54-9182-b7e4f31270a5",
+            "batch_id": 6,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795944067,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "f951d4eb-4ee5-40eb-b2da-a78ba62e3614",
+            "batch_id": 5,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795943743,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "c06ee115-20d2-414d-8bd7-cbc7584fb510",
+            "batch_id": 4,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795943634,
+            "state": "unknown",
+            "appId": null
+          },
+          {
+            "id": "497889b5-3fc5-4c64-bc92-a2b10fa92532",
+            "batch_id": 3,
+            "file": "/opt/spark/examples/jars/spark-examples_2.12-3.5.3.jar",
+            "class_name": "org.apache.spark.examples.SparkPi",
+            "created_at": 1795942810,
+            "state": "unknown",
+            "appId": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "spark-worker-session",
+      "at": "2026-11-30T06:17:07.306Z",
+      "status": 404,
+      "spark_worker_session": null,
+      "spark_history_session": null
+    },
+    {
+      "name": "spark-history-session",
+      "at": "2026-11-30T06:17:07.717Z",
+      "status": 204,
+      "setCookieCaptured": [
+        ""
+      ]
+    },
+    {
+      "name": "cookies-after-both-sessions",
+      "at": "2026-11-30T06:17:07.718Z",
+      "names": [
+        "spark_history_session (Path=/spark-history)",
+        "spark_worker_session (Path=/spark-worker)",
+        "refresh_token (Path=/api/auth)"
+      ]
+    },
+    {
+      "name": "backfill-and-latest",
+      "at": "2026-11-30T06:17:12.900Z",
+      "pulls": [
+        {
+          "batch_id": 43,
+          "status": 404
+        },
+        {
+          "batch_id": 42,
+          "status": 404
+        },
+        {
+          "batch_id": 41,
+          "status": 404
+        },
+        {
+          "batch_id": 40,
+          "status": 404
+        },
+        {
+          "batch_id": 39,
+          "status": 404
+        },
+        {
+          "batch_id": 38,
+          "status": 404
+        }
+      ],
+      "latest": [
+        {
+          "batch_id": 43,
+          "state": "success",
+          "appId": null,
+          "created_at": 1795947956
+        },
+        {
+          "batch_id": 42,
+          "state": "success",
+          "appId": null,
+          "created_at": 1795947823
+        },
+        {
+          "batch_id": 41,
+          "state": "unknown",
+          "appId": null,
+          "created_at": 1795947802
+        },
+        {
+          "batch_id": 40,
+          "state": "success",
+          "appId": null,
+          "created_at": 1795947775
+        },
+        {
+          "batch_id": 39,
+          "state": "unknown",
+          "appId": null,
+          "created_at": 1795947753
+        },
+        {
+          "batch_id": 38,
+          "state": "success",
+          "appId": null,
+          "created_at": 1795947725
+        },
+        {
+          "batch_id": 37,
+          "state": "unknown",
+          "appId": null,
+          "created_at": 1795947702
+        },
+        {
+          "batch_id": 36,
+          "state": "success",
+          "appId": null,
+          "created_at": 1795947671
+        },
+        {
+          "batch_id": 35,
+          "state": "unknown",
+          "appId": null,
+          "created_at": 1795947649
+        },
+        {
+          "batch_id": 34,
+          "state": "success",
+          "appId": null,
+          "created_at": 1795947622
+        }
+      ]
+    },
+    {
+      "name": "shs-applications",
+      "at": "2026-11-30T06:17:14.781Z",
+      "status": 200,
+      "apps": [
+        {
+          "id": "app-20261129115510-0032",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T11:55:16.404GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129103955-0031",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:41:09.941GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129103721-0030",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:37:25.650GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129102559-0029",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:26:03.720GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129102346-0028",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:23:50.356GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129102324-0027",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:23:29.577GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129102258-0026",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:23:02.605GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129102236-0025",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:22:41.455GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129102207-0024",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:22:12.008GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129102145-0023",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:21:50.825GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129102113-0022",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:21:18.132GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129102052-0021",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:20:57.166GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129102024-0020",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:20:28.565GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129102002-0019",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:20:07.543GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129101936-0018",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:19:40.660GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129101914-0017",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:19:19.229GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129101847-0016",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:18:51.992GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129101825-0015",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:18:30.705GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129101746-0014",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:17:51.116GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129101725-0013",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:17:29.919GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129101657-0012",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:17:02.254GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129101636-0011",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:16:39.924GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129101605-0010",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:16:10.189GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129101543-0009",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:15:47.971GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129101517-0008",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:15:21.869GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129101455-0007",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:14:59.967GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129101425-0006",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:14:30.518GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129101403-0005",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:14:07.769GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129101057-0004",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:13:15.408GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129101007-0003",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:10:12.048GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129100944-0002",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:09:50.454GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129100714-0001",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T10:07:22.978GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129094730-0000",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T09:52:28.889GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129094010-0009",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T09:40:15.248GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129093901-0008",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T09:39:04.769GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129093625-0007",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T09:36:30.872GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129093404-0006",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T09:34:13.698GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129093346-0005",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T09:33:49.581GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129093308-0004",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T09:33:16.405GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129093217-0003",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T09:32:26.587GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129092110-0002",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T09:21:18.350GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129090013-0001",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T09:00:18.451GMT"
+            }
+          ]
+        },
+        {
+          "id": "app-20261129073329-0000",
+          "name": "Spark Pi",
+          "attempts": [
+            {
+              "completed": true,
+              "endTime": "2026-11-29T07:33:33.273GMT"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "shs-allexecutors",
+      "at": "2026-11-30T06:17:16.096Z",
+      "appId": "app-20261129115510-0032",
+      "status": 200,
+      "count": 2,
+      "executorLogs": [
+        {
+          "id": "0",
+          "isActive": true,
+          "executorLogs": {
+            "stdout": "http://spark:8082/logPage/?appId=app-20261129115510-0032&executorId=0&logType=stdout",
+            "stderr": "http://spark:8082/logPage/?appId=app-20261129115510-0032&executorId=0&logType=stderr"
+          }
+        },
+        {
+          "id": "driver",
+          "isActive": true,
+          "executorLogs": {}
+        }
+      ]
+    }
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: the server responded with a status of 404 ()",
+    "Failed to load resource: the server responded with a status of 404 ()",
+    "Failed to load resource: the server responded with a status of 404 ()",
+    "Failed to load resource: the server responded with a status of 404 ()",
+    "Failed to load resource: the server responded with a status of 404 ()",
+    "Failed to load resource: the server responded with a status of 404 ()",
+    "Failed to load resource: the server responded with a status of 404 ()"
+  ],
+  "finishedAt": "2026-11-30T06:17:16.133Z"
+}
