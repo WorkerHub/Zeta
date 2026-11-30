@@ -9,10 +9,10 @@ import { isWriteClass, type SqlClass } from './sql-guard'
 //
 //   GET  {url}/health  → {"ok":true,"sparkVersion":"3.5.3"}   (platform token only)
 //   POST {url}/query   → {"columns":[…],"rows":[[…]],"rowCount":n,"truncated":bool}
-//                        headers: Authorization: Bearer <platform token>, X-Auth-Token: <app token>
+//                        headers: Authorization: Bearer <platform token>
 //                        body:    {"sql":"…","maxRows":5000,"session":"<session key>","execution":"<execution id>"}
 //   POST {url}/cancel  → {"ok":true}
-//                        same headers, body: {"session":"<session key>","execution":"<execution id>"}
+//                        same header, body: {"session":"<session key>","execution":"<execution id>"}
 //
 // `session` is Zeta's own session key — the caller plus the request's effective config, see
 // lib/spark-profile.ts — never a raw user id.
@@ -22,8 +22,8 @@ import { isWriteClass, type SqlClass } from './sql-guard'
 // the classification, retry and redaction rules of the phase-3 spike (§2.3, §2.4, §2.6).
 //
 // Two things the response cannot tell apart are decided here on purpose:
-//   * /health proves reachability and the platform token, never the app token — the admin's
-//     "test connection" step therefore also runs a statement;
+//   * /health proves reachability and the platform token — the admin's "test connection" step
+//     therefore also runs a statement;
 //   * a stopped machine and a booting one both answer with a 5xx, and only the body's wording says
 //     which. A stopped machine is not started by a visit, so it is never retried.
 
@@ -45,7 +45,6 @@ export type SparkErrorCode =
   | 'spark_sql'
   | 'spark_stopped'
   | 'spark_not_ready'
-  | 'spark_app_token'
   | 'spark_publish_token'
   | 'spark_transport'
   | 'spark_config'
@@ -83,8 +82,6 @@ export const SPARK_STOPPED_MESSAGE =
   'The Spark machine is stopped. An admin has to start it in Instabox before it can be queried.'
 export const SPARK_STARTING_MESSAGE =
   'The Spark machine is starting or temporarily unreachable. Please try again shortly.'
-export const SPARK_APP_TOKEN_MESSAGE =
-  'The Spark application token was rejected. Ask an admin to check the saved registration.'
 export const SPARK_PUBLISH_TOKEN_MESSAGE =
   "The publish address's access token was rejected. Ask an admin to publish it again and update the registration."
 
@@ -230,7 +227,7 @@ export const CONNECT_TEST_OPEN: SparkOpenOptions = { health: VERIFY_HEALTH, hard
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
-// Never echo the publish URL or either token back to a caller or into a log: an endpoint error can
+// Never echo the publish URL or a token back to a caller or into a log: an endpoint error can
 // quote whatever it was sent.
 export function sanitize(detail: string, access: SparkAccess): string {
   let out = detail
@@ -262,15 +259,8 @@ function transportError(err: unknown, access: SparkAccess): SparkQueryError {
 }
 
 // The status decides first (the spike's §2.3 table): the publish proxy answers 502/503 for the
-// machine itself — before the service is ever asked — so a rejection there says nothing about the
-// app token, and a stopped machine even masks a wrong app token behind its 503.
-function classifyFailure(
-  res: Response,
-  text: string,
-  json: unknown,
-  access: SparkAccess,
-  context: 'health' | 'query'
-): SparkQueryError {
+// machine itself — before the service is ever asked.
+function classifyFailure(res: Response, text: string, json: unknown, access: SparkAccess): SparkQueryError {
   const detail = sanitize(text, access)
   const status = res.status
 
@@ -315,12 +305,9 @@ function classifyFailure(
     return new SparkQueryError(SPARK_STARTING_MESSAGE, 'starting', 'spark_not_ready')
   }
   if (status === 401 || status === 403) {
-    // /health is checked by the proxy alone, so a rejection there is always the publish address. On
-    // /query the two layers differ by content type: `text/plain` is the proxy's, JSON the service's.
-    const plain = (res.headers.get('content-type') ?? '').toLowerCase().includes('text/plain')
-    return context === 'health' || plain
-      ? new SparkQueryError(SPARK_PUBLISH_TOKEN_MESSAGE, 'auth', 'spark_publish_token')
-      : new SparkQueryError(SPARK_APP_TOKEN_MESSAGE, 'auth', 'spark_app_token')
+    // The service no longer checks an application token, so a rejection is always the publish
+    // address's platform token.
+    return new SparkQueryError(SPARK_PUBLISH_TOKEN_MESSAGE, 'auth', 'spark_publish_token')
   }
   if (status === 400) {
     const message = (json as { error?: unknown } | null)?.error
@@ -348,7 +335,7 @@ async function requestHealth(access: SparkAccess, timeoutMs: number): Promise<Sp
   }
   const text = await res.text().catch(() => '')
   const json = parseJson(text)
-  if (!res.ok) throw classifyFailure(res, text, json, access, 'health')
+  if (!res.ok) throw classifyFailure(res, text, json, access)
   const version = (json as { sparkVersion?: unknown } | null)?.sparkVersion
   return { sparkVersion: typeof version === 'string' && version ? version : null }
 }
@@ -402,7 +389,6 @@ async function postQuery(
       method: 'POST',
       headers: {
         Authorization: `Bearer ${access.platform_token}`,
-        'X-Auth-Token': access.app_token,
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
@@ -423,7 +409,7 @@ async function postQuery(
 
   const text = await res.text().catch(() => '')
   const json = parseJson(text)
-  if (!res.ok) throw classifyFailure(res, text, json, access, 'query')
+  if (!res.ok) throw classifyFailure(res, text, json, access)
   // Spark reports a rejected statement as 200 + {"error": "…"} — the marker is what makes a "ok"
   // response a failure.
   if (json && typeof json === 'object' && 'error' in json) {
@@ -518,7 +504,6 @@ export async function cancelSparkExecution(
       method: 'POST',
       headers: {
         Authorization: `Bearer ${access.platform_token}`,
-        'X-Auth-Token': access.app_token,
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
@@ -533,8 +518,8 @@ export async function cancelSparkExecution(
 }
 
 // Proves a registration works, for the admin "test connection" step and right before a Spark row is
-// written: /health for reachability and the platform token, then one statement for the app token and
-// the execution path. The reported version is the one /health gave.
+// written: /health for reachability and the platform token, then one statement for the execution
+// path. The reported version is the one /health gave.
 export async function testSparkConnection(access: SparkAccess, session?: string): Promise<{ server_version: string }> {
   // The admin's own session: the check runs the way that admin's queries will.
   const opened = await openSparkSession(access, { ...CONNECT_TEST_OPEN, session })
@@ -547,8 +532,8 @@ export async function testSparkConnection(access: SparkAccess, session?: string)
 }
 
 // ── Spark instance-config admin endpoints (SPEC §1.2) ─────────────────────────────────────────
-// Three management endpoints next to /query and /cancel, speaking the same two auth headers and the
-// same small JSON contract. They are reached only by the instance-config routes (routes/databases.ts),
+// Three management endpoints next to /query and /cancel, speaking the same auth header and the same
+// small JSON contract. They are reached only by the instance-config routes (routes/databases.ts),
 // which carry the expected config and pass the service's answers through unchanged — Zeta never
 // infers success or failure from them: an extension class that does not exist is skipped with a
 // warning, a missing catalog class fails and rolls back, and only the service's `state` / `lastError`
@@ -597,7 +582,6 @@ export async function fetchSparkConfigStatus(access: SparkAccess): Promise<Spark
     res = await fetch(`${access.url}/admin/config/status`, {
       headers: {
         Authorization: `Bearer ${access.platform_token}`,
-        'X-Auth-Token': access.app_token,
         Accept: 'application/json',
       },
       signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS),
@@ -617,7 +601,6 @@ export async function fetchSparkJars(access: SparkAccess): Promise<ServerJar[] |
     res = await fetch(`${access.url}/admin/jars`, {
       headers: {
         Authorization: `Bearer ${access.platform_token}`,
-        'X-Auth-Token': access.app_token,
         Accept: 'application/json',
       },
       signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS),
@@ -656,7 +639,6 @@ export async function applySparkConfig(
       method: 'POST',
       headers: {
         Authorization: `Bearer ${access.platform_token}`,
-        'X-Auth-Token': access.app_token,
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
@@ -681,5 +663,5 @@ export async function applySparkConfig(
     const detail = typeof message === 'string' && message ? sanitize(message, access) : sanitize(text, access)
     throw new SparkQueryError(detail || 'The configuration was rejected by the Spark service.', 'sql', 'spark_sql')
   }
-  throw classifyFailure(res, text, json, access, 'query')
+  throw classifyFailure(res, text, json, access)
 }

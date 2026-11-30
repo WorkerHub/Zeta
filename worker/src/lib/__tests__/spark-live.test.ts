@@ -4,9 +4,9 @@ import { openSparkSession, SparkQueryError, testSparkConnection } from '../spark
 import { sparkSessionKey } from '../spark-profile'
 
 // Opt-in live test: runs only when the published Spark port's credentials are in the environment
-// (team secret SPARK_ACCESS — JSON `{url, platform_token, app_token}`; never committed).
+// (team secret SPARK_ACCESS — JSON `{url, platform_token}`; never committed).
 //
-//   SPARK_ACCESS='{"url":…,"platform_token":…,"app_token":…}' ./node_modules/.bin/vitest run spark-live
+//   SPARK_ACCESS='{"url":…,"platform_token":…}' ./node_modules/.bin/vitest run spark-live
 //
 // Everything it prints is prefixed `[spark-live]`, so the evidence can be pasted into the delivery
 // report. It runs read-only statements plus one table of its own, which it drops again.
@@ -42,22 +42,6 @@ describeLive('spark-live: the published port', () => {
     expect(server_version).toMatch(/^\d+\.\d+/)
   })
 
-  it('keeps the application token out of the URL and rejects a wrong one as auth', SLOW, async () => {
-    const good = requireAccess()
-    const session = await openSparkSession({ ...good, app_token: 'definitely-wrong' })
-    try {
-      const error = await session.run('select 1', 'read', 5000).catch((err) => err)
-      log('wrong app token', { kind: error.kind, code: error.code })
-      expect(error).toBeInstanceOf(SparkQueryError)
-      expect(error.kind).toBe('auth')
-      expect(error.code).toBe('spark_app_token')
-      expect(error.message).not.toContain(good.platform_token)
-      expect(error.message).not.toContain('definitely-wrong')
-    } finally {
-      await session.close()
-    }
-  })
-
   it('returns 1000 rows, caps at 5000 and reports truncation exactly', SLOW, async () => {
     const session = await openSparkSession(requireAccess())
     try {
@@ -91,7 +75,6 @@ describeLive('spark-live: the published port', () => {
       expect(error.message.length).toBeGreaterThan(0)
       expect(error.message).not.toContain(good.url)
       expect(error.message).not.toContain(good.platform_token)
-      expect(error.message).not.toContain(good.app_token)
     } finally {
       await session.close()
     }

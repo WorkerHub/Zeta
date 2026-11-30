@@ -110,7 +110,7 @@ async function cancelEnv(): Promise<{ env: Env; sqlite: ReturnType<typeof sqlite
   const pgSecret = await sealSecret(env, JSON.stringify({ url: STORED_URL }))
   const sparkSecret = await sealSecret(
     env,
-    JSON.stringify({ url: 'https://spark-1.publish.example.dev', platform_token: 'pt', app_token: 'at' })
+    JSON.stringify({ url: 'https://spark-1.publish.example.dev', platform_token: 'pt' })
   )
   app.sqlite.exec(`
     INSERT INTO users (id, email, name, role, created_at, updated_at)

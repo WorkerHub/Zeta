@@ -30,7 +30,6 @@ async function seedSparkDatabase(
   const payload: Record<string, unknown> = {
     url: 'https://spark-8080.publish.example.dev',
     platform_token: 'p-token',
-    app_token: 'a-token',
   }
   if (opts.withWorker !== false) {
     payload.worker_url = WORKER_URL
@@ -396,7 +395,6 @@ describe('/spark-worker proxying with signed cookie', () => {
       JSON.stringify({
         url: 'https://spark-8080.publish.example.dev',
         platform_token: 'p-token',
-        app_token: 'a-token',
         ui_url: 'https://spark-ui-4040.publish.example.dev',
         ui_platform_token: 'ui-token',
         worker_url: WORKER_URL,

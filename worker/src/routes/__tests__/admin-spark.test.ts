@@ -12,18 +12,15 @@ import { sqliteD1 } from './sqlite-d1'
 
 const spark = vi.hoisted(() => ({
   queue: [] as Array<{ kind: 'ok' | 'fail'; version?: string; message?: string; code?: string; errorKind?: string }>,
-  calls: [] as Array<{ url: string; platform: string; app: string; session?: string }>,
+  calls: [] as Array<{ url: string; platform: string; session?: string }>,
 }))
 
 vi.mock('../../lib/spark-executor', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/spark-executor')>()
   return {
     ...actual,
-    testSparkConnection: async (
-      access: { url: string; platform_token: string; app_token: string },
-      session?: string
-    ) => {
-      spark.calls.push({ url: access.url, platform: access.platform_token, app: access.app_token, session })
+    testSparkConnection: async (access: { url: string; platform_token: string }, session?: string) => {
+      spark.calls.push({ url: access.url, platform: access.platform_token, session })
       const next = spark.queue.shift()
       if (!next || next.kind === 'ok') return { server_version: next?.version ?? '3.5.3' }
       throw new actual.SparkQueryError(
@@ -38,12 +35,10 @@ vi.mock('../../lib/spark-executor', async (importOriginal) => {
 const HOST = 'spark-3f9a.publish.example.dev'
 const URL = `https://${HOST}`
 const PLATFORM = '{{SECRET_ijee567b}}'
-const APP = '{{SECRET_8x2jkw2z}}'
 
 const body = (over: Record<string, unknown> = {}) => ({
   kind: 'spark',
   connection_url: `${URL}/?_token=${PLATFORM}`,
-  app_token: APP,
   ...over,
 })
 
@@ -84,15 +79,12 @@ describe('POST /api/admin/databases/test-connection (kind=spark)', () => {
     expect(typeof json.latency_ms).toBe('number')
     // The address is normalised before the executor sees it: no trailing slash, no query string, and
     // the admin's own default-config session rides along
-    expect(spark.calls).toEqual([
-      { url: URL, platform: PLATFORM, app: APP, session: await sparkSessionKey('a1', null) },
-    ])
+    expect(spark.calls).toEqual([{ url: URL, platform: PLATFORM, session: await sparkSessionKey('a1', null) }])
   })
 
-  it('requires the app token, an https publish link carrying the platform token, without calling the executor', async () => {
+  it('requires an https publish link carrying the platform token, without calling the executor', async () => {
     const e = env()
     for (const over of [
-      { app_token: undefined },
       { connection_url: 'http://spark-3f9a.publish.example.dev/?_token=abc' },
       { connection_url: `https://user:pw@${HOST}?_token=abc` },
       { connection_url: URL },
@@ -127,7 +119,7 @@ describe('POST /api/admin/databases/test-connection (kind=spark)', () => {
 })
 
 describe('POST /api/admin/databases (kind=spark)', () => {
-  it('stores the target only after a successful test, with all three fields sealed', async () => {
+  it('stores the target only after a successful test, with the address and platform token sealed', async () => {
     const e = env()
     spark.queue.push({ kind: 'ok' })
     const res = await callWorker(e, '/api/admin/databases', postJson(body(), { headers: await adminHeaders(e) }))
@@ -147,10 +139,9 @@ describe('POST /api/admin/databases (kind=spark)', () => {
     })
     const sealed = row.connection_secret as string
     expect(sealed.startsWith('enc:v1:')).toBe(true)
-    // Neither token is stored in the clear anywhere in the row
+    // The platform token is not stored in the clear anywhere in the row
     expect(JSON.stringify(row)).not.toContain(PLATFORM)
-    expect(JSON.stringify(row)).not.toContain(APP)
-    expect(JSON.parse(await openSecret(e, sealed))).toEqual({ url: URL, platform_token: PLATFORM, app_token: APP })
+    expect(JSON.parse(await openSecret(e, sealed))).toEqual({ url: URL, platform_token: PLATFORM })
   })
 
   it('keeps the admin-chosen name when one is sent', async () => {
@@ -209,7 +200,6 @@ describe('POST /api/admin/databases (kind=spark)', () => {
     expect(JSON.parse(await openSecret(e, sealed))).toMatchObject({
       url: URL,
       platform_token: PLATFORM,
-      app_token: APP,
       worker_url: `${workerUrl}/worker`,
       worker_platform_token: workerToken,
     })
@@ -237,7 +227,6 @@ describe('POST /api/admin/databases (kind=spark)', () => {
     expect(JSON.parse(await openSecret(e, sealed))).toMatchObject({
       url: URL,
       platform_token: PLATFORM,
-      app_token: APP,
       master_url: masterUrl,
       master_platform_token: masterToken,
     })
@@ -258,7 +247,6 @@ describe('GET /api/admin/databases (kind=spark)', () => {
     expect(text).not.toContain('connection_secret')
     expect(text).not.toContain('enc:v1:')
     expect(text).not.toContain(PLATFORM)
-    expect(text).not.toContain(APP)
     const json = JSON.parse(text) as { results: Array<Record<string, unknown>> }
     expect(json.results[0]).toMatchObject({
       kind: 'spark',
@@ -379,7 +367,7 @@ describe('GET /api/admin/databases (kind=spark)', () => {
 
 describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
   async function seed(e: Env): Promise<string> {
-    const sealed = await sealSecret(e, JSON.stringify({ url: URL, platform_token: PLATFORM, app_token: APP }))
+    const sealed = await sealSecret(e, JSON.stringify({ url: URL, platform_token: PLATFORM }))
     await e.DB.prepare(
       `INSERT INTO d1_databases (id, name, binding_name, cf_database_id, kind, connection_secret, is_active, created_at)
        VALUES ('sp1', 'spark', 'spark:sp1', NULL, 'spark', ?1, 1, 0)`
@@ -394,23 +382,19 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     const id = await seed(e)
     spark.queue.push({ kind: 'ok' })
     const res = await callWorker(e, `/api/admin/databases/${id}`, {
-      ...postJson(
-        { connection_url: `https://${HOST}/spark/?_token=new-platform`, app_token: 'new-app' },
-        { headers: await adminHeaders(e) }
-      ),
+      ...postJson({ connection_url: `https://${HOST}/spark/?_token=new-platform` }, { headers: await adminHeaders(e) }),
       method: 'PATCH',
     })
     expect(res.status).toBe(200)
     // Re-saving re-proves the connection in the admin's own session, and the session stays out of the
     // sealed payload (it belongs to the request, not to the registration)
     expect(spark.calls).toEqual([
-      { url: `${URL}/spark`, platform: 'new-platform', app: 'new-app', session: await sparkSessionKey('a1', null) },
+      { url: `${URL}/spark`, platform: 'new-platform', session: await sparkSessionKey('a1', null) },
     ])
     const sealed = (await listRows(e))[0]!.connection_secret as string
     expect(JSON.parse(await openSecret(e, sealed))).toEqual({
       url: `${URL}/spark`,
       platform_token: 'new-platform',
-      app_token: 'new-app',
     })
   })
 
@@ -420,7 +404,7 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     const before = (await listRows(e))[0]!.connection_secret
     spark.queue.push({ kind: 'fail', message: 'Access denied', code: 'spark_publish_token', errorKind: 'auth' })
     const res = await callWorker(e, `/api/admin/databases/${id}`, {
-      ...postJson(body({ app_token: 'other' }), { headers: await adminHeaders(e) }),
+      ...postJson(body(), { headers: await adminHeaders(e) }),
       method: 'PATCH',
     })
     expect(res.status).toBe(400)
@@ -519,7 +503,6 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
       JSON.stringify({
         url: URL,
         platform_token: PLATFORM,
-        app_token: APP,
         ui_url: 'https://old-ui.publish.example.dev',
         ui_platform_token: 'old-ui-token',
       })
@@ -538,7 +521,6 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
       ...postJson(
         {
           connection_url: `https://${HOST}/spark/?_token=new-platform`,
-          app_token: 'new-app',
           ui_url: `${newUiUrl}/?_token=${newUiToken}`,
         },
         { headers: await adminHeaders(e) }
@@ -551,7 +533,6 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     expect(unsealed).toMatchObject({
       url: `${URL}/spark`,
       platform_token: 'new-platform',
-      app_token: 'new-app',
       ui_url: newUiUrl,
       ui_platform_token: newUiToken,
     })
@@ -577,7 +558,6 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     expect(JSON.parse(await openSecret(e, sealed))).toMatchObject({
       url: URL,
       platform_token: PLATFORM,
-      app_token: APP,
       livy_url: 'https://livy-target.example.dev',
       livy_platform_token: 'livy-tok-123',
     })
@@ -590,7 +570,6 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
       JSON.stringify({
         url: URL,
         platform_token: PLATFORM,
-        app_token: APP,
         livy_url: 'https://livy.example.dev',
         livy_platform_token: 'tok',
       })
@@ -636,7 +615,6 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     expect(JSON.parse(await openSecret(e, sealed))).toMatchObject({
       url: URL,
       platform_token: PLATFORM,
-      app_token: APP,
       history_url: 'https://history-18080.publish.example.dev',
       history_platform_token: 'history-tok-123',
     })
@@ -649,7 +627,6 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
       JSON.stringify({
         url: URL,
         platform_token: PLATFORM,
-        app_token: APP,
         history_url: 'https://history.example.dev',
         history_platform_token: 'tok',
       })
@@ -795,7 +772,6 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     expect(JSON.parse(await openSecret(e, sealed))).toMatchObject({
       url: URL,
       platform_token: PLATFORM,
-      app_token: APP,
       worker_url: workerUrl,
       worker_platform_token: workerToken,
     })
@@ -808,7 +784,6 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
       JSON.stringify({
         url: URL,
         platform_token: PLATFORM,
-        app_token: APP,
         worker_url: 'https://worker-8082.publish.example.dev',
         worker_platform_token: 'tok',
       })
@@ -865,7 +840,6 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     expect(JSON.parse(await openSecret(e, sealed))).toMatchObject({
       url: URL,
       platform_token: PLATFORM,
-      app_token: APP,
       master_url: masterUrl,
       master_platform_token: masterToken,
     })
@@ -878,7 +852,6 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
       JSON.stringify({
         url: URL,
         platform_token: PLATFORM,
-        app_token: APP,
         master_url: 'https://master-8081.publish.example.dev',
         master_platform_token: 'tok',
       })

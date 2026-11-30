@@ -12,7 +12,6 @@ import {
 
 const URL = 'https://spark-3f9a.publish.example.dev'
 const PLATFORM = 'platform-token-abc123'
-const APP = 'app-token-xyz789'
 const UI_URL = 'https://spark-ui-4040.publish.example.dev'
 const UI_TOKEN = 'ui-platform-token-999'
 const LIVY_URL = 'https://livy-3f9a.publish.example.dev'
@@ -27,7 +26,6 @@ const MASTER_TOKEN = 'master-token-asd987'
 const payload = (over: Record<string, unknown> = {}) => ({
   url: URL,
   platform_token: PLATFORM,
-  app_token: APP,
   ...over,
 })
 
@@ -36,7 +34,7 @@ describe('normalizeSparkAccess', () => {
     const result = normalizeSparkAccess(payload({ url: `${URL}/?x=1#frag` }))
     expect(result.ok).toBe(true)
     if (!result.ok) return
-    expect(result.access).toEqual({ url: URL, platform_token: PLATFORM, app_token: APP })
+    expect(result.access).toEqual({ url: URL, platform_token: PLATFORM })
     expect(result.host).toBe('spark-3f9a.publish.example.dev')
   })
 
@@ -44,7 +42,7 @@ describe('normalizeSparkAccess', () => {
     const result = normalizeSparkAccess(payload({ url: `${URL}/spark/?_token=${PLATFORM}`, platform_token: undefined }))
     expect(result.ok).toBe(true)
     if (!result.ok) return
-    expect(result.access).toEqual({ url: `${URL}/spark`, platform_token: PLATFORM, app_token: APP })
+    expect(result.access).toEqual({ url: `${URL}/spark`, platform_token: PLATFORM })
   })
 
   it('keeps a real path but drops its trailing slash', () => {
@@ -53,10 +51,8 @@ describe('normalizeSparkAccess', () => {
   })
 
   it('trims surrounding whitespace off the fields', () => {
-    const result = normalizeSparkAccess(
-      payload({ url: ` ${URL} `, platform_token: ` ${PLATFORM} `, app_token: ` ${APP}\n` })
-    )
-    expect(result.ok && result.access).toEqual({ url: URL, platform_token: PLATFORM, app_token: APP })
+    const result = normalizeSparkAccess(payload({ url: ` ${URL} `, platform_token: ` ${PLATFORM} ` }))
+    expect(result.ok && result.access).toEqual({ url: URL, platform_token: PLATFORM })
   })
 
   it('refuses anything but https', () => {
@@ -77,12 +73,6 @@ describe('normalizeSparkAccess', () => {
     expect(!result.ok && result.error).toContain('_token')
   })
 
-  it('requires an application token', () => {
-    const result = normalizeSparkAccess(payload({ app_token: undefined }))
-    expect(result.ok).toBe(false)
-    expect(!result.ok && result.error).toMatch(/required/)
-  })
-
   it('refuses a token that cannot be sent as a header value', () => {
     for (const token of ['a b', 'a\nb', 'a\tb', 'a\u0000b']) {
       const result = normalizeSparkAccess(payload({ platform_token: token }))
@@ -93,7 +83,7 @@ describe('normalizeSparkAccess', () => {
 
   it('caps the length of the URL and of a token', () => {
     expect(normalizeSparkAccess(payload({ url: `${URL}/${'a'.repeat(2048)}` })).ok).toBe(false)
-    const long = normalizeSparkAccess(payload({ app_token: 'a'.repeat(4097) }))
+    const long = normalizeSparkAccess(payload({ platform_token: 'a'.repeat(4097) }))
     expect(long.ok).toBe(false)
     expect(!long.ok && long.error).toContain('too long')
   })
@@ -109,7 +99,6 @@ describe('normalizeSparkAccess', () => {
     const cases = [
       payload({ url: 'http://spark-3f9a.publish.example.dev' }),
       payload({ url: URL, platform_token: undefined }),
-      payload({ app_token: 'bad token' }),
     ]
     for (const input of cases) {
       const result = normalizeSparkAccess(input)
@@ -117,7 +106,6 @@ describe('normalizeSparkAccess', () => {
       const error = (result as { error: string }).error
       expect(error).not.toContain(URL)
       expect(error).not.toContain(PLATFORM)
-      expect(error).not.toContain(APP)
     }
   })
 
