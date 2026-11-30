@@ -1,46 +1,38 @@
 import { useState } from 'react'
 import { Eye, EyeOff, Loader2, PlugZap } from 'lucide-react'
 import { useLocale } from '../hooks/useLocale'
+import { publishLinkMissingToken } from '../lib/database-form'
 import type { ConnectionKind, ConnectionTestState } from '../lib/connection-string'
 
 interface Props {
   /** Which engine the values are for: it selects the fields and their copy. */
   kind: ConnectionKind
-  /** Connection string (PostgreSQL/MySQL) or the SparkSQL service's publish address. */
+  /** Connection string (PostgreSQL/MySQL) or the Query Service publish link. */
   url: string
-  /** Spark only: the publish address' platform token. */
-  platformToken: string
-  /** Spark only: the service's app token. */
+  /** Spark only: the Query Service app token (X-Auth-Token). */
   appToken: string
-  /** Spark only: optional Spark UI publish address. */
-  uiUrl?: string
-  /** Spark only: optional Spark UI platform token. */
-  uiPlatformToken?: string
-  /** Spark only: optional Livy publish address. */
-  livyUrl?: string
-  /** Spark only: optional Livy platform token. */
-  livyPlatformToken?: string
-  /** Spark only: optional History Server publish address. */
-  historyUrl?: string
-  /** Spark only: optional History Server platform token. */
-  historyPlatformToken?: string
+  /** Spark only: optional Spark UI publish link. */
+  sparkUiUrl?: string
+  /** Spark only: optional Spark Jobs publish link. */
+  sparkJobsUrl?: string
+  /** Spark only: optional History Server publish link. */
+  historyServerUrl?: string
   /** Spark only: optional Worker UI publish link (the full `?_token=` link). */
   workerUrl?: string
+  /** Spark only: optional Master publish link. */
+  masterUrl?: string
   testState: ConnectionTestState
   /** Error text of a failed test, shown verbatim unless it carries a translatable code. */
   testError: string
   /** Detail of the last passing test, e.g. "PostgreSQL 18.6 · 320 ms". */
   testInfo: string
   onUrlChange: (url: string) => void
-  onPlatformTokenChange: (token: string) => void
   onAppTokenChange: (token: string) => void
-  onUiUrlChange?: (url: string) => void
-  onUiPlatformTokenChange?: (token: string) => void
-  onLivyUrlChange?: (url: string) => void
-  onLivyPlatformTokenChange?: (token: string) => void
-  onHistoryUrlChange?: (url: string) => void
-  onHistoryPlatformTokenChange?: (token: string) => void
+  onSparkUiUrlChange?: (url: string) => void
+  onSparkJobsUrlChange?: (url: string) => void
+  onHistoryServerUrlChange?: (url: string) => void
   onWorkerUrlChange?: (url: string) => void
+  onMasterUrlChange?: (url: string) => void
   onTest: () => void
   /**
    * Editing a saved registration: the stored values never come back, so every field starts empty
@@ -49,17 +41,7 @@ interface Props {
   editing?: boolean
 }
 
-type Field =
-  | 'url'
-  | 'platform'
-  | 'app'
-  | 'uiUrl'
-  | 'uiPlatform'
-  | 'livyUrl'
-  | 'livyPlatform'
-  | 'historyUrl'
-  | 'historyPlatform'
-  | 'workerUrl'
+type Field = 'url' | 'app' | 'sparkUiUrl' | 'sparkJobsUrl' | 'historyServerUrl' | 'workerUrl' | 'masterUrl'
 
 function RevealToggle({ revealed, label, onToggle }: { revealed: boolean; label: string; onToggle: () => void }) {
   return (
@@ -78,83 +60,61 @@ function RevealToggle({ revealed, label, onToggle }: { revealed: boolean; label:
 /**
  * The values block of the registration form: a masked field per pasted secret, the test-connection
  * button and its outcome. Pure presentation — the page owns the state machine, and the engine only
- * decides which fields and which copy are shown (MySQL means TiDB Cloud Starter; SparkSQL is one
- * service addressed by a publish URL plus two tokens).
+ * decides which fields and which copy are shown. SparkSQL is one service addressed by a set of
+ * publish links: the Query Service (plus its app token) and one link per optional port.
  */
 export default function ConnectionStringFields({
   kind,
   url,
-  platformToken,
   appToken,
-  uiUrl = '',
-  uiPlatformToken = '',
-  livyUrl = '',
-  livyPlatformToken = '',
-  historyUrl = '',
-  historyPlatformToken = '',
+  sparkUiUrl = '',
+  sparkJobsUrl = '',
+  historyServerUrl = '',
   workerUrl = '',
+  masterUrl = '',
   testState,
   testError,
   testInfo,
   onUrlChange,
-  onPlatformTokenChange,
   onAppTokenChange,
-  onUiUrlChange,
-  onUiPlatformTokenChange,
-  onLivyUrlChange,
-  onLivyPlatformTokenChange,
-  onHistoryUrlChange,
-  onHistoryPlatformTokenChange,
+  onSparkUiUrlChange,
+  onSparkJobsUrlChange,
+  onHistoryServerUrlChange,
   onWorkerUrlChange,
+  onMasterUrlChange,
   onTest,
   editing = false,
 }: Props) {
   const { t } = useLocale()
   const [revealed, setRevealed] = useState<Record<Field, boolean>>({
     url: false,
-    platform: false,
     app: false,
-    uiUrl: false,
-    uiPlatform: false,
-    livyUrl: false,
-    livyPlatform: false,
-    historyUrl: false,
-    historyPlatform: false,
+    sparkUiUrl: false,
+    sparkJobsUrl: false,
+    historyServerUrl: false,
     workerUrl: false,
+    masterUrl: false,
   })
   const toggle = (field: Field) => setRevealed((current) => ({ ...current, [field]: !current[field] }))
   const testing = testState === 'testing'
   const spark = kind === 'spark'
   const mysql = kind === 'mysql'
 
-  // Spark cannot be tested until all three values are there; a connection string alone speaks for
-  // the other two engines.
-  const incomplete = spark
-    ? url.trim() === '' || platformToken.trim() === '' || appToken.trim() === ''
-    : url.trim() === ''
+  // Spark can only be tested once the publish link and its app token are there; a connection string
+  // alone speaks for the other two engines.
+  const incomplete = spark ? url.trim() === '' || appToken.trim() === '' : url.trim() === ''
 
-  const uiUrlTrimmed = uiUrl.trim()
-  const uiPlatformTokenTrimmed = uiPlatformToken.trim()
-  const uiPairIncomplete =
-    spark &&
-    ((uiUrlTrimmed !== '' && uiPlatformTokenTrimmed === '') || (uiUrlTrimmed === '' && uiPlatformTokenTrimmed !== ''))
-
-  const livyUrlTrimmed = livyUrl.trim()
-  const livyPlatformTokenTrimmed = livyPlatformToken.trim()
-  const livyPairIncomplete =
-    spark &&
-    ((livyUrlTrimmed !== '' && livyPlatformTokenTrimmed === '') ||
-      (livyUrlTrimmed === '' && livyPlatformTokenTrimmed !== ''))
-
-  const historyUrlTrimmed = historyUrl.trim()
-  const historyPlatformTokenTrimmed = historyPlatformToken.trim()
-  const historyPairIncomplete =
-    spark &&
-    ((historyUrlTrimmed !== '' && historyPlatformTokenTrimmed === '') ||
-      (historyUrlTrimmed === '' && historyPlatformTokenTrimmed !== ''))
+  const urlMissingToken = spark && publishLinkMissingToken(url)
+  const sparkUiMissingToken = spark && publishLinkMissingToken(sparkUiUrl)
+  const sparkJobsMissingToken = spark && publishLinkMissingToken(sparkJobsUrl)
+  const historyServerMissingToken = spark && publishLinkMissingToken(historyServerUrl)
+  const masterMissingToken = spark && publishLinkMissingToken(masterUrl)
 
   const urlCopy = spark
-    ? { label: 'admin_db.spark_url', placeholder: 'admin_db.spark_url_placeholder', hint: 'admin_db.spark_url_hint' }
+    ? {
+        label: 'admin_db.query_service_url',
+        placeholder: 'admin_db.query_service_url_placeholder',
+      }
     : mysql
       ? {
           label: 'admin_db.connection_url',
@@ -167,20 +127,59 @@ export default function ConnectionStringFields({
           hint: 'admin_db.connection_url_hint',
         }
 
-  const tokens: Array<{ field: Field; id: string; label: string; value: string; onChange: (v: string) => void }> = [
+  const publishLinks: Array<{
+    field: Field
+    id: string
+    label: string
+    placeholder: string
+    value: string
+    onChange: (value: string) => void
+    missingToken: boolean
+  }> = [
     {
-      field: 'platform',
-      id: 'db-platform-token',
-      label: 'admin_db.spark_platform_token',
-      value: platformToken,
-      onChange: onPlatformTokenChange,
+      field: 'sparkUiUrl',
+      id: 'db-spark-ui-url',
+      label: 'admin_db.spark_ui_url',
+      placeholder: 'admin_db.spark_ui_url_placeholder',
+      value: sparkUiUrl,
+      onChange: (value) => onSparkUiUrlChange?.(value),
+      missingToken: sparkUiMissingToken,
     },
     {
-      field: 'app',
-      id: 'db-app-token',
-      label: 'admin_db.spark_app_token',
-      value: appToken,
-      onChange: onAppTokenChange,
+      field: 'sparkJobsUrl',
+      id: 'db-spark-jobs-url',
+      label: 'admin_db.spark_jobs_url',
+      placeholder: 'admin_db.spark_jobs_url_placeholder',
+      value: sparkJobsUrl,
+      onChange: (value) => onSparkJobsUrlChange?.(value),
+      missingToken: sparkJobsMissingToken,
+    },
+    {
+      field: 'historyServerUrl',
+      id: 'db-history-server-url',
+      label: 'admin_db.history_url',
+      placeholder: 'admin_db.history_url_placeholder',
+      value: historyServerUrl,
+      onChange: (value) => onHistoryServerUrlChange?.(value),
+      missingToken: historyServerMissingToken,
+    },
+    {
+      field: 'workerUrl',
+      id: 'db-worker-url',
+      label: 'admin_db.worker_url',
+      placeholder: 'admin_db.worker_url_placeholder',
+      value: workerUrl,
+      onChange: (value) => onWorkerUrlChange?.(value),
+      missingToken: false,
+    },
+    {
+      field: 'masterUrl',
+      id: 'db-master-url',
+      label: 'admin_db.master_url',
+      placeholder: 'admin_db.master_url_placeholder',
+      value: masterUrl,
+      onChange: (value) => onMasterUrlChange?.(value),
+      missingToken: masterMissingToken,
     },
   ]
 
@@ -192,239 +191,86 @@ export default function ConnectionStringFields({
       <div className="relative">
         <input
           id="db-connection-url"
-          type={(spark && !editing) || revealed.url ? 'text' : 'password'}
+          type={revealed.url ? 'text' : 'password'}
           className="input pr-11 font-mono text-caption"
           value={url}
           onChange={(e) => onUrlChange(e.target.value)}
           placeholder={t(editing ? 'admin_db.connection_unchanged' : urlCopy.placeholder)}
           autoComplete="off"
           spellCheck={false}
-          aria-describedby="db-connection-url-hint"
+          aria-describedby={'hint' in urlCopy && urlCopy.hint ? 'db-connection-url-hint' : undefined}
         />
-        {(!spark || editing) && (
-          <RevealToggle
-            revealed={revealed.url}
-            label={revealed.url ? t('admin_db.hide_connection_url') : t('admin_db.show_connection_url')}
-            onToggle={() => toggle('url')}
-          />
-        )}
+        <RevealToggle
+          revealed={revealed.url}
+          label={revealed.url ? t('admin_db.hide_connection_url') : t('admin_db.show_connection_url')}
+          onToggle={() => toggle('url')}
+        />
       </div>
-      <p id="db-connection-url-hint" className="text-caption text-ink-500">
-        {t(urlCopy.hint)}
-      </p>
+      {'hint' in urlCopy && urlCopy.hint && (
+        <p id="db-connection-url-hint" className="text-caption text-ink-500">
+          {t(urlCopy.hint)}
+        </p>
+      )}
+      {urlMissingToken && (
+        <p role="alert" className="text-caption text-danger-600">
+          {t('admin_db.publish_link_token_hint')}
+        </p>
+      )}
 
       {spark && (
         <>
-          {tokens.map((token) => (
-            <div key={token.field} className="space-y-2 pt-1">
-              <label htmlFor={token.id} className="label">
-                {t(token.label)}
+          <div className="space-y-2 pt-1">
+            <label htmlFor="db-app-token" className="label">
+              {t('admin_db.spark_app_token')}
+            </label>
+            <div className="relative">
+              <input
+                id="db-app-token"
+                type={revealed.app ? 'text' : 'password'}
+                className="input pr-11 font-mono text-caption"
+                value={appToken}
+                onChange={(e) => onAppTokenChange(e.target.value)}
+                placeholder={editing ? t('admin_db.connection_unchanged') : undefined}
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <RevealToggle
+                revealed={revealed.app}
+                label={revealed.app ? t('admin_db.hide_secret') : t('admin_db.show_secret')}
+                onToggle={() => toggle('app')}
+              />
+            </div>
+          </div>
+
+          {publishLinks.map((link) => (
+            <div key={link.field} className="space-y-2 pt-1">
+              <label htmlFor={link.id} className="label">
+                {t(link.label)}
               </label>
               <div className="relative">
                 <input
-                  id={token.id}
-                  type={revealed[token.field] ? 'text' : 'password'}
+                  id={link.id}
+                  type={revealed[link.field] ? 'text' : 'password'}
                   className="input pr-11 font-mono text-caption"
-                  value={token.value}
-                  onChange={(e) => token.onChange(e.target.value)}
-                  placeholder={editing ? t('admin_db.connection_unchanged') : undefined}
+                  value={link.value}
+                  onChange={(e) => link.onChange(e.target.value)}
+                  placeholder={t(editing ? 'admin_db.connection_unchanged' : link.placeholder)}
                   autoComplete="off"
                   spellCheck={false}
                 />
                 <RevealToggle
-                  revealed={revealed[token.field]}
-                  label={revealed[token.field] ? t('admin_db.hide_secret') : t('admin_db.show_secret')}
-                  onToggle={() => toggle(token.field)}
+                  revealed={revealed[link.field]}
+                  label={revealed[link.field] ? t('admin_db.hide_connection_url') : t('admin_db.show_connection_url')}
+                  onToggle={() => toggle(link.field)}
                 />
               </div>
+              {link.missingToken && (
+                <p role="alert" className="text-caption text-danger-600">
+                  {t('admin_db.publish_link_token_hint')}
+                </p>
+              )}
             </div>
           ))}
-          <p className="text-caption text-ink-500">{t('admin_db.spark_token_hint')}</p>
-
-          <div className="space-y-2 pt-1">
-            <label htmlFor="db-spark-ui-url" className="label">
-              {t('admin_db.spark_ui_url')}
-            </label>
-            <div className="relative">
-              <input
-                id="db-spark-ui-url"
-                type={!editing || revealed.uiUrl ? 'text' : 'password'}
-                className="input pr-11 font-mono text-caption"
-                value={uiUrl}
-                onChange={(e) => onUiUrlChange?.(e.target.value)}
-                placeholder={t(editing ? 'admin_db.connection_unchanged' : 'admin_db.spark_ui_url_placeholder')}
-                autoComplete="off"
-                spellCheck={false}
-              />
-              {editing && (
-                <RevealToggle
-                  revealed={revealed.uiUrl}
-                  label={revealed.uiUrl ? t('admin_db.hide_connection_url') : t('admin_db.show_connection_url')}
-                  onToggle={() => toggle('uiUrl')}
-                />
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-2 pt-1">
-            <label htmlFor="db-spark-ui-platform-token" className="label">
-              {t('admin_db.spark_ui_platform_token')}
-            </label>
-            <div className="relative">
-              <input
-                id="db-spark-ui-platform-token"
-                type={revealed.uiPlatform ? 'text' : 'password'}
-                className="input pr-11 font-mono text-caption"
-                value={uiPlatformToken}
-                onChange={(e) => onUiPlatformTokenChange?.(e.target.value)}
-                placeholder={editing ? t('admin_db.connection_unchanged') : undefined}
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <RevealToggle
-                revealed={revealed.uiPlatform}
-                label={revealed.uiPlatform ? t('admin_db.hide_secret') : t('admin_db.show_secret')}
-                onToggle={() => toggle('uiPlatform')}
-              />
-            </div>
-          </div>
-
-          {uiPairIncomplete && (
-            <p role="alert" className="text-caption text-danger-600">
-              {t('admin_db.spark_ui_pair_hint')}
-            </p>
-          )}
-
-          <div className="space-y-2 pt-1">
-            <label htmlFor="db-livy-url" className="label">
-              {t('admin_db.livy_url')}
-            </label>
-            <div className="relative">
-              <input
-                id="db-livy-url"
-                type={!editing || revealed.livyUrl ? 'text' : 'password'}
-                className="input pr-11 font-mono text-caption"
-                value={livyUrl}
-                onChange={(e) => onLivyUrlChange?.(e.target.value)}
-                placeholder={t(editing ? 'admin_db.connection_unchanged' : 'admin_db.livy_url_placeholder')}
-                autoComplete="off"
-                spellCheck={false}
-              />
-              {editing && (
-                <RevealToggle
-                  revealed={revealed.livyUrl}
-                  label={revealed.livyUrl ? t('admin_db.hide_connection_url') : t('admin_db.show_connection_url')}
-                  onToggle={() => toggle('livyUrl')}
-                />
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-2 pt-1">
-            <label htmlFor="db-livy-platform-token" className="label">
-              {t('admin_db.livy_platform_token')}
-            </label>
-            <div className="relative">
-              <input
-                id="db-livy-platform-token"
-                type={revealed.livyPlatform ? 'text' : 'password'}
-                className="input pr-11 font-mono text-caption"
-                value={livyPlatformToken}
-                onChange={(e) => onLivyPlatformTokenChange?.(e.target.value)}
-                placeholder={editing ? t('admin_db.connection_unchanged') : undefined}
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <RevealToggle
-                revealed={revealed.livyPlatform}
-                label={revealed.livyPlatform ? t('admin_db.hide_secret') : t('admin_db.show_secret')}
-                onToggle={() => toggle('livyPlatform')}
-              />
-            </div>
-          </div>
-
-          {livyPairIncomplete && (
-            <p role="alert" className="text-caption text-danger-600">
-              {t('admin_db.livy_pair_hint')}
-            </p>
-          )}
-
-          <div className="space-y-2 pt-1">
-            <label htmlFor="db-history-url" className="label">
-              {t('admin_db.history_url')}
-            </label>
-            <div className="relative">
-              <input
-                id="db-history-url"
-                type={!editing || revealed.historyUrl ? 'text' : 'password'}
-                className="input pr-11 font-mono text-caption"
-                value={historyUrl}
-                onChange={(e) => onHistoryUrlChange?.(e.target.value)}
-                placeholder={t(editing ? 'admin_db.connection_unchanged' : 'admin_db.history_url_placeholder')}
-                autoComplete="off"
-                spellCheck={false}
-              />
-              {editing && (
-                <RevealToggle
-                  revealed={revealed.historyUrl}
-                  label={revealed.historyUrl ? t('admin_db.hide_connection_url') : t('admin_db.show_connection_url')}
-                  onToggle={() => toggle('historyUrl')}
-                />
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-2 pt-1">
-            <label htmlFor="db-history-platform-token" className="label">
-              {t('admin_db.history_platform_token')}
-            </label>
-            <div className="relative">
-              <input
-                id="db-history-platform-token"
-                type={revealed.historyPlatform ? 'text' : 'password'}
-                className="input pr-11 font-mono text-caption"
-                value={historyPlatformToken}
-                onChange={(e) => onHistoryPlatformTokenChange?.(e.target.value)}
-                placeholder={editing ? t('admin_db.connection_unchanged') : undefined}
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <RevealToggle
-                revealed={revealed.historyPlatform}
-                label={revealed.historyPlatform ? t('admin_db.hide_secret') : t('admin_db.show_secret')}
-                onToggle={() => toggle('historyPlatform')}
-              />
-            </div>
-          </div>
-
-          {historyPairIncomplete && (
-            <p role="alert" className="text-caption text-danger-600">
-              {t('admin_db.history_pair_hint')}
-            </p>
-          )}
-
-          <div className="space-y-2 pt-1">
-            <label htmlFor="db-worker-url" className="label">
-              {t('admin_db.worker_url')}
-            </label>
-            <div className="relative">
-              <input
-                id="db-worker-url"
-                type={revealed.workerUrl ? 'text' : 'password'}
-                className="input pr-11 font-mono text-caption"
-                value={workerUrl}
-                onChange={(e) => onWorkerUrlChange?.(e.target.value)}
-                placeholder={t(editing ? 'admin_db.connection_unchanged' : 'admin_db.worker_url_placeholder')}
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <RevealToggle
-                revealed={revealed.workerUrl}
-                label={revealed.workerUrl ? t('admin_db.hide_connection_url') : t('admin_db.show_connection_url')}
-                onToggle={() => toggle('workerUrl')}
-              />
-            </div>
-          </div>
         </>
       )}
 

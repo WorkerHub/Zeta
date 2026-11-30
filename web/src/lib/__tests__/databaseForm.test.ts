@@ -3,64 +3,60 @@ import {
   canSaveForm,
   connectionPatch,
   connectionTouched,
+  masterUrlTouched,
   providerPrefill,
-  sparkHistoryPairValid,
+  publishLinkMissingToken,
   sparkHistoryTouched,
-  sparkLivyPairValid,
-  sparkLivyTouched,
-  sparkUiPairValid,
+  sparkJobsTouched,
   sparkUiTouched,
   workerUrlTouched,
 } from '../database-form'
 import { connectionSignature } from '../connection-string'
 
-const untouched = { url: '', platformToken: '', appToken: '' }
-const tested = (
-  values: { url: string; platformToken?: string; appToken?: string },
-  kind: 'postgres' | 'mysql' | 'spark'
-) => connectionSignature({ kind, url: values.url, platformToken: values.platformToken, appToken: values.appToken })
+const untouched = { url: '', appToken: '' }
+const tested = (values: { url: string; appToken?: string }, kind: 'postgres' | 'mysql' | 'spark') =>
+  connectionSignature({ kind, url: values.url, appToken: values.appToken })
+
+const sparkValues = { url: 'https://spark.example.com/?_token=platform-token', appToken: 'a' }
 
 describe('connectionTouched', () => {
   it('is false only while every field is blank', () => {
     expect(connectionTouched(untouched)).toBe(false)
-    expect(connectionTouched({ url: '  ', platformToken: '', appToken: '' })).toBe(false)
-    expect(connectionTouched({ url: '', platformToken: 'p', appToken: '' })).toBe(true)
+    expect(connectionTouched({ url: '  ', appToken: '' })).toBe(false)
+    expect(connectionTouched({ url: '', appToken: 'a' })).toBe(true)
   })
 })
 
 describe('sparkUiTouched', () => {
-  it('is false when neither UI field is filled', () => {
+  it('is false while the publish link stays blank', () => {
     expect(sparkUiTouched(untouched)).toBe(false)
-    expect(sparkUiTouched({ ...untouched, uiUrl: '   ', uiPlatformToken: '' })).toBe(false)
+    expect(sparkUiTouched({ ...untouched, sparkUiUrl: '   ' })).toBe(false)
   })
 
-  it('is true when either UI field has text', () => {
-    expect(sparkUiTouched({ ...untouched, uiUrl: 'https://ui.example.com' })).toBe(true)
-    expect(sparkUiTouched({ ...untouched, uiPlatformToken: 'token' })).toBe(true)
+  it('is true once the publish link has text', () => {
+    expect(sparkUiTouched({ ...untouched, sparkUiUrl: 'https://ui.example.com/?_token=t' })).toBe(true)
   })
 })
 
-describe('sparkLivyTouched', () => {
-  it('is false when neither Livy field is filled', () => {
-    expect(sparkLivyTouched(untouched)).toBe(false)
-    expect(sparkLivyTouched({ ...untouched, livyUrl: '   ', livyPlatformToken: '' })).toBe(false)
+describe('sparkJobsTouched', () => {
+  it('is false while the publish link stays blank', () => {
+    expect(sparkJobsTouched(untouched)).toBe(false)
+    expect(sparkJobsTouched({ ...untouched, sparkJobsUrl: '   ' })).toBe(false)
   })
 
-  it('is true when either Livy field has text', () => {
-    expect(sparkLivyTouched({ ...untouched, livyUrl: 'https://livy.example.com' })).toBe(true)
-    expect(sparkLivyTouched({ ...untouched, livyPlatformToken: 'token' })).toBe(true)
+  it('is true once the publish link has text', () => {
+    expect(sparkJobsTouched({ ...untouched, sparkJobsUrl: 'https://jobs.example.com/?_token=t' })).toBe(true)
   })
 })
 
 describe('sparkHistoryTouched', () => {
-  it('is false when neither History Server field is filled', () => {
+  it('is false while the publish link stays blank', () => {
     expect(sparkHistoryTouched(untouched)).toBe(false)
-    expect(sparkHistoryTouched({ ...untouched, historyUrl: '   ', historyPlatformToken: '' })).toBe(false)
+    expect(sparkHistoryTouched({ ...untouched, historyServerUrl: '   ' })).toBe(false)
   })
 
-  it('is true when either History Server field has text', () => {
-    expect(sparkHistoryTouched({ ...untouched, historyUrl: 'https://history.example.com' })).toBe(true)
-    expect(sparkHistoryTouched({ ...untouched, historyPlatformToken: 'token' })).toBe(true)
+  it('is true once the publish link has text', () => {
+    expect(sparkHistoryTouched({ ...untouched, historyServerUrl: 'https://history.example.com/?_token=t' })).toBe(true)
   })
 })
 
@@ -75,70 +71,61 @@ describe('workerUrlTouched', () => {
   })
 })
 
-describe('sparkUiPairValid', () => {
-  it('is true when both are empty or undefined', () => {
-    expect(sparkUiPairValid()).toBe(true)
-    expect(sparkUiPairValid('', '')).toBe(true)
-    expect(sparkUiPairValid('   ', '  ')).toBe(true)
+describe('masterUrlTouched', () => {
+  it('is false while the publish link stays blank', () => {
+    expect(masterUrlTouched(untouched)).toBe(false)
+    expect(masterUrlTouched({ ...untouched, masterUrl: '   ' })).toBe(false)
   })
 
-  it('is true when both are provided', () => {
-    expect(sparkUiPairValid('https://ui.example.com', 'ui-token')).toBe(true)
-  })
-
-  it('is false when only one is provided', () => {
-    expect(sparkUiPairValid('https://ui.example.com', '')).toBe(false)
-    expect(sparkUiPairValid('', 'ui-token')).toBe(false)
-    expect(sparkUiPairValid('https://ui.example.com', '   ')).toBe(false)
+  it('is true once the publish link has text', () => {
+    expect(masterUrlTouched({ ...untouched, masterUrl: 'https://master.example.com/?_token=t' })).toBe(true)
   })
 })
 
-describe('sparkLivyPairValid', () => {
-  it('is true when both are empty or undefined', () => {
-    expect(sparkLivyPairValid()).toBe(true)
-    expect(sparkLivyPairValid('', '')).toBe(true)
-    expect(sparkLivyPairValid('   ', '  ')).toBe(true)
+describe('publishLinkMissingToken', () => {
+  it('is false for a blank value', () => {
+    expect(publishLinkMissingToken()).toBe(false)
+    expect(publishLinkMissingToken('')).toBe(false)
+    expect(publishLinkMissingToken('   ')).toBe(false)
   })
 
-  it('is true when both are provided', () => {
-    expect(sparkLivyPairValid('https://livy.example.com', 'livy-token')).toBe(true)
+  it('is false when the link carries an address token', () => {
+    expect(publishLinkMissingToken('https://spark.example.com/?_token=t')).toBe(false)
+    expect(publishLinkMissingToken('https://spark.example.com/path?token=t')).toBe(false)
   })
 
-  it('is false when only one is provided', () => {
-    expect(sparkLivyPairValid('https://livy.example.com', '')).toBe(false)
-    expect(sparkLivyPairValid('', 'livy-token')).toBe(false)
-    expect(sparkLivyPairValid('https://livy.example.com', '   ')).toBe(false)
-  })
-})
-
-describe('sparkHistoryPairValid', () => {
-  it('is true when both are empty or undefined', () => {
-    expect(sparkHistoryPairValid()).toBe(true)
-    expect(sparkHistoryPairValid('', '')).toBe(true)
-    expect(sparkHistoryPairValid('   ', '  ')).toBe(true)
+  it('is true for a clean link without a token', () => {
+    expect(publishLinkMissingToken('https://spark.example.com')).toBe(true)
+    expect(publishLinkMissingToken('https://spark.example.com/path?other=1')).toBe(true)
   })
 
-  it('is true when both are provided', () => {
-    expect(sparkHistoryPairValid('https://history.example.com', 'history-token')).toBe(true)
+  it('is true when the token parameter carries a blank value', () => {
+    expect(publishLinkMissingToken('https://spark.example.com/?_token=')).toBe(true)
+    expect(publishLinkMissingToken('https://spark.example.com/?_token=   ')).toBe(true)
   })
 
-  it('is false when only one is provided', () => {
-    expect(sparkHistoryPairValid('https://history.example.com', '')).toBe(false)
-    expect(sparkHistoryPairValid('', 'history-token')).toBe(false)
-    expect(sparkHistoryPairValid('https://history.example.com', '   ')).toBe(false)
+  it('does not report a token for a value that is not a URL', () => {
+    expect(publishLinkMissingToken('not a url')).toBe(false)
   })
 })
 
 describe('canSaveForm', () => {
   it('needs a passing test for a new pasted-value target', () => {
-    const values = { url: 'postgresql://u:p@host/db', platformToken: '', appToken: '' }
+    const values = { url: 'postgresql://u:p@host/db', appToken: '' }
     const base = { mode: 'add' as const, kind: 'postgres' as const, name: '', cfDatabaseId: '', values }
     expect(canSaveForm({ ...base, testedSignature: null })).toBe(false)
     expect(canSaveForm({ ...base, testedSignature: tested(values, 'postgres') })).toBe(true)
   })
 
   it('needs an account database picked for a new D1 target', () => {
-    const base = { mode: 'add' as const, kind: 'sqlite' as const, name: '', values: untouched, testedSignature: null }
+    const base = {
+      mode: 'add' as const,
+      kind: 'sqlite' as const,
+      name: '',
+      values: untouched,
+      testedSignature: null,
+      cfDatabaseId: '',
+    }
     expect(canSaveForm({ ...base, cfDatabaseId: '' })).toBe(false)
     expect(canSaveForm({ ...base, cfDatabaseId: 'uuid' })).toBe(true)
   })
@@ -157,7 +144,7 @@ describe('canSaveForm', () => {
   })
 
   it('demands a test again as soon as the pasted values change', () => {
-    const values = { url: 'postgresql://u:p@new/db', platformToken: '', appToken: '' }
+    const values = { url: 'postgresql://u:p@new/db', appToken: '' }
     const args = {
       mode: 'edit' as const,
       kind: 'postgres' as const,
@@ -170,13 +157,13 @@ describe('canSaveForm', () => {
     expect(canSaveForm({ ...args, testedSignature: tested(values, 'postgres') })).toBe(true)
   })
 
-  it('will not save a Spark target whose three values are only partly filled in', () => {
+  it('will not save a Spark target whose main connection is only partly filled in', () => {
     const args = {
       mode: 'edit' as const,
       kind: 'spark' as const,
       name: 'Spark',
       cfDatabaseId: '',
-      values: { url: 'https://spark.example.com', platformToken: 'p', appToken: '' },
+      values: { url: 'https://spark.example.com/?_token=t', appToken: '' },
       testedSignature: null,
     }
     expect(canSaveForm(args)).toBe(false)
@@ -184,63 +171,7 @@ describe('canSaveForm', () => {
     expect(canSaveForm({ ...args, testedSignature: JSON.stringify(['spark']) })).toBe(false)
   })
 
-  it('will not save a Spark target when Spark UI fields are only partly filled in', () => {
-    const sparkValues = { url: 'https://spark.example.com', platformToken: 'p', appToken: 'a' }
-    const signature = tested(sparkValues, 'spark')
-    const base = {
-      mode: 'add' as const,
-      kind: 'spark' as const,
-      name: 'Spark',
-      cfDatabaseId: '',
-      testedSignature: signature,
-    }
-
-    // Both empty: fine
-    expect(canSaveForm({ ...base, values: sparkValues })).toBe(true)
-    // Both filled: fine
-    expect(
-      canSaveForm({
-        ...base,
-        values: { ...sparkValues, uiUrl: 'https://ui.example.com', uiPlatformToken: 'ui-token' },
-      })
-    ).toBe(true)
-    // Only uiUrl: refused
-    expect(
-      canSaveForm({
-        ...base,
-        values: { ...sparkValues, uiUrl: 'https://ui.example.com', uiPlatformToken: '' },
-      })
-    ).toBe(false)
-    // Only uiPlatformToken: refused
-    expect(
-      canSaveForm({
-        ...base,
-        values: { ...sparkValues, uiUrl: '', uiPlatformToken: 'ui-token' },
-      })
-    ).toBe(false)
-  })
-
-  it('allows saving updated Spark UI fields in edit mode without re-testing unchanged connection', () => {
-    const args = {
-      mode: 'edit' as const,
-      kind: 'spark' as const,
-      name: 'Spark',
-      cfDatabaseId: '',
-      values: { ...untouched, uiUrl: 'https://ui.example.com', uiPlatformToken: 'ui-token' },
-      testedSignature: null,
-    }
-    expect(canSaveForm(args)).toBe(true)
-
-    // Refuses if UI fields are partly filled in edit mode
-    expect(canSaveForm({ ...args, values: { ...untouched, uiUrl: 'https://ui.example.com' } })).toBe(false)
-  })
-
-  it('enforces that Spark Livy fields must travel as a pair', () => {
-    const sparkValues = {
-      url: 'https://spark.example.com',
-      platformToken: 'p',
-      appToken: 'a',
-    }
+  it('refuses a Spark publish link that lacks its address token', () => {
     const base = {
       mode: 'add' as const,
       kind: 'spark' as const,
@@ -248,53 +179,16 @@ describe('canSaveForm', () => {
       cfDatabaseId: '',
       testedSignature: tested(sparkValues, 'spark'),
     }
-
-    // Both empty: fine
-    expect(canSaveForm({ ...base, values: sparkValues })).toBe(true)
-    // Both filled: fine
-    expect(
-      canSaveForm({
-        ...base,
-        values: { ...sparkValues, livyUrl: 'https://livy.example.com', livyPlatformToken: 'livy-token' },
-      })
-    ).toBe(true)
-    // Only livyUrl: refused
-    expect(
-      canSaveForm({
-        ...base,
-        values: { ...sparkValues, livyUrl: 'https://livy.example.com', livyPlatformToken: '' },
-      })
-    ).toBe(false)
-    // Only livyPlatformToken: refused
-    expect(
-      canSaveForm({
-        ...base,
-        values: { ...sparkValues, livyUrl: '', livyPlatformToken: 'livy-token' },
-      })
-    ).toBe(false)
+    expect(canSaveForm({ ...base, values: { ...sparkValues, url: 'https://spark.example.com' } })).toBe(false)
+    expect(canSaveForm({ ...base, values: { ...sparkValues, sparkUiUrl: 'https://ui.example.com' } })).toBe(false)
+    expect(canSaveForm({ ...base, values: { ...sparkValues, sparkJobsUrl: 'https://jobs.example.com' } })).toBe(false)
+    expect(canSaveForm({ ...base, values: { ...sparkValues, historyServerUrl: 'https://history.example.com' } })).toBe(
+      false
+    )
+    expect(canSaveForm({ ...base, values: { ...sparkValues, masterUrl: 'https://master.example.com' } })).toBe(false)
   })
 
-  it('allows saving updated Spark Livy fields in edit mode without re-testing unchanged connection', () => {
-    const args = {
-      mode: 'edit' as const,
-      kind: 'spark' as const,
-      name: 'Spark',
-      cfDatabaseId: '',
-      values: { ...untouched, livyUrl: 'https://livy.example.com', livyPlatformToken: 'livy-token' },
-      testedSignature: null,
-    }
-    expect(canSaveForm(args)).toBe(true)
-
-    // Refuses if Livy fields are partly filled in edit mode
-    expect(canSaveForm({ ...args, values: { ...untouched, livyUrl: 'https://livy.example.com' } })).toBe(false)
-  })
-
-  it('enforces that Spark History Server fields must travel as a pair', () => {
-    const sparkValues = {
-      url: 'https://spark.example.com',
-      platformToken: 'p',
-      appToken: 'a',
-    }
+  it('allows saving a valid Spark registration in add mode once tested', () => {
     const base = {
       mode: 'add' as const,
       kind: 'spark' as const,
@@ -302,45 +196,35 @@ describe('canSaveForm', () => {
       cfDatabaseId: '',
       testedSignature: tested(sparkValues, 'spark'),
     }
-
-    // Both empty: fine
     expect(canSaveForm({ ...base, values: sparkValues })).toBe(true)
-    // Both filled: fine
     expect(
       canSaveForm({
         ...base,
-        values: { ...sparkValues, historyUrl: 'https://history.example.com', historyPlatformToken: 'history-token' },
+        values: {
+          ...sparkValues,
+          sparkUiUrl: 'https://ui.example.com/?_token=t',
+          sparkJobsUrl: 'https://jobs.example.com/?_token=t',
+          historyServerUrl: 'https://history.example.com/?_token=t',
+          workerUrl: 'https://worker.example.com/?_token=t',
+          masterUrl: 'https://master.example.com/?_token=t',
+        },
       })
     ).toBe(true)
-    // Only historyUrl: refused
-    expect(
-      canSaveForm({
-        ...base,
-        values: { ...sparkValues, historyUrl: 'https://history.example.com', historyPlatformToken: '' },
-      })
-    ).toBe(false)
-    // Only historyPlatformToken: refused
-    expect(
-      canSaveForm({
-        ...base,
-        values: { ...sparkValues, historyUrl: '', historyPlatformToken: 'history-token' },
-      })
-    ).toBe(false)
   })
 
-  it('allows saving updated Spark History Server fields in edit mode without re-testing unchanged connection', () => {
+  it('allows saving an updated optional publish link in edit mode without re-testing the main connection', () => {
     const args = {
       mode: 'edit' as const,
       kind: 'spark' as const,
       name: 'Spark',
       cfDatabaseId: '',
-      values: { ...untouched, historyUrl: 'https://history.example.com', historyPlatformToken: 'history-token' },
+      values: { ...untouched, sparkUiUrl: 'https://ui.example.com/?_token=t' },
       testedSignature: null,
     }
     expect(canSaveForm(args)).toBe(true)
 
-    // Refuses if History Server fields are partly filled in edit mode
-    expect(canSaveForm({ ...args, values: { ...untouched, historyUrl: 'https://history.example.com' } })).toBe(false)
+    // Refuses if the publish link is filled but carries no token
+    expect(canSaveForm({ ...args, values: { ...untouched, sparkUiUrl: 'https://ui.example.com' } })).toBe(false)
   })
 })
 
@@ -350,179 +234,100 @@ describe('connectionPatch', () => {
   })
 
   it('sends the trimmed connection string for a SQL engine', () => {
-    expect(connectionPatch('mysql', { url: '  mysql://u:p@host/db  ', platformToken: '', appToken: '' })).toEqual({
+    expect(connectionPatch('mysql', { url: '  mysql://u:p@host/db  ', appToken: '' })).toEqual({
       connection_url: 'mysql://u:p@host/db',
     })
   })
 
-  it('sends Spark as one group of three, and nothing while it is incomplete', () => {
-    expect(connectionPatch('spark', { url: 'https://spark.example.com', platformToken: 'p', appToken: '' })).toBe(null)
-    expect(
-      connectionPatch('spark', { url: ' https://spark.example.com ', platformToken: ' p ', appToken: ' a ' })
-    ).toEqual({ connection_url: 'https://spark.example.com', platform_token: 'p', app_token: 'a' })
-  })
-
-  it('includes trimmed ui_url and ui_platform_token when both are present', () => {
-    expect(
-      connectionPatch('spark', {
-        url: 'https://spark.example.com',
-        platformToken: 'p',
-        appToken: 'a',
-        uiUrl: ' https://spark-ui.example.com ',
-        uiPlatformToken: ' ui-token ',
-      })
-    ).toEqual({
-      connection_url: 'https://spark.example.com',
-      platform_token: 'p',
+  it('sends the Spark main connection as one group, and nothing while it is incomplete', () => {
+    expect(connectionPatch('spark', { url: 'https://spark.example.com/?_token=t', appToken: '' })).toBe(null)
+    expect(connectionPatch('spark', { url: ' https://spark.example.com/?_token=t ', appToken: ' a ' })).toEqual({
+      connection_url: 'https://spark.example.com/?_token=t',
       app_token: 'a',
-      ui_url: 'https://spark-ui.example.com',
-      ui_platform_token: 'ui-token',
     })
   })
 
-  it('sends only Spark UI fields in edit mode when SQL connection is untouched', () => {
+  it('includes the trimmed Spark UI publish link when present', () => {
+    expect(
+      connectionPatch('spark', {
+        ...sparkValues,
+        sparkUiUrl: ' https://spark-ui.example.com/?_token=t ',
+      })
+    ).toEqual({
+      connection_url: sparkValues.url,
+      app_token: sparkValues.appToken,
+      ui_url: 'https://spark-ui.example.com/?_token=t',
+    })
+  })
+
+  it('sends only the Spark UI publish link in edit mode when the main connection is untouched', () => {
     expect(
       connectionPatch('spark', {
         url: '',
-        platformToken: '',
         appToken: '',
-        uiUrl: 'https://spark-ui.example.com',
-        uiPlatformToken: 'ui-token',
+        sparkUiUrl: 'https://spark-ui.example.com/?_token=t',
       })
-    ).toEqual({
-      ui_url: 'https://spark-ui.example.com',
-      ui_platform_token: 'ui-token',
-    })
+    ).toEqual({ ui_url: 'https://spark-ui.example.com/?_token=t' })
   })
 
-  it('returns null when Spark UI fields are partly filled', () => {
+  it('returns null when a Spark UI publish link lacks its token', () => {
     expect(
       connectionPatch('spark', {
-        url: 'https://spark.example.com',
-        platformToken: 'p',
-        appToken: 'a',
-        uiUrl: 'https://spark-ui.example.com',
-        uiPlatformToken: '',
+        ...sparkValues,
+        sparkUiUrl: 'https://spark-ui.example.com',
       })
     ).toBe(null)
   })
 
-  it('includes trimmed livy_url and livy_platform_token when both are present', () => {
+  it('includes the trimmed Spark Jobs publish link as livy_url', () => {
     expect(
       connectionPatch('spark', {
-        url: 'https://spark.example.com',
-        platformToken: 'p',
-        appToken: 'a',
-        livyUrl: ' https://livy.example.com ',
-        livyPlatformToken: ' livy-token ',
+        ...sparkValues,
+        sparkJobsUrl: ' https://spark-jobs.example.com/?_token=t ',
       })
     ).toEqual({
-      connection_url: 'https://spark.example.com',
-      platform_token: 'p',
-      app_token: 'a',
-      livy_url: 'https://livy.example.com',
-      livy_platform_token: 'livy-token',
+      connection_url: sparkValues.url,
+      app_token: sparkValues.appToken,
+      livy_url: 'https://spark-jobs.example.com/?_token=t',
     })
   })
 
-  it('sends only Livy fields in edit mode when SQL connection is untouched', () => {
+  it('includes the trimmed History Server publish link', () => {
     expect(
       connectionPatch('spark', {
-        url: '',
-        platformToken: '',
-        appToken: '',
-        livyUrl: 'https://livy.example.com',
-        livyPlatformToken: 'livy-token',
+        ...sparkValues,
+        historyServerUrl: ' https://history.example.com/?_token=t ',
       })
     ).toEqual({
-      livy_url: 'https://livy.example.com',
-      livy_platform_token: 'livy-token',
+      connection_url: sparkValues.url,
+      app_token: sparkValues.appToken,
+      history_url: 'https://history.example.com/?_token=t',
     })
   })
 
-  it('returns null when Livy fields are partly filled', () => {
+  it('includes the trimmed Worker UI publish link', () => {
     expect(
       connectionPatch('spark', {
-        url: 'https://spark.example.com',
-        platformToken: 'p',
-        appToken: 'a',
-        livyUrl: 'https://livy.example.com',
-        livyPlatformToken: '',
-      })
-    ).toBe(null)
-  })
-
-  it('includes trimmed history_url and history_platform_token when both are present', () => {
-    expect(
-      connectionPatch('spark', {
-        url: 'https://spark.example.com',
-        platformToken: 'p',
-        appToken: 'a',
-        historyUrl: ' https://history.example.com ',
-        historyPlatformToken: ' history-token ',
+        ...sparkValues,
+        workerUrl: ' https://worker.example.com/?_token=t ',
       })
     ).toEqual({
-      connection_url: 'https://spark.example.com',
-      platform_token: 'p',
-      app_token: 'a',
-      history_url: 'https://history.example.com',
-      history_platform_token: 'history-token',
+      connection_url: sparkValues.url,
+      app_token: sparkValues.appToken,
+      worker_ui_url: 'https://worker.example.com/?_token=t',
     })
   })
 
-  it('sends only History Server fields in edit mode when SQL connection is untouched', () => {
+  it('includes the trimmed Master publish link', () => {
     expect(
       connectionPatch('spark', {
-        url: '',
-        platformToken: '',
-        appToken: '',
-        historyUrl: 'https://history.example.com',
-        historyPlatformToken: 'history-token',
+        ...sparkValues,
+        masterUrl: ' https://master.example.com/?_token=t ',
       })
     ).toEqual({
-      history_url: 'https://history.example.com',
-      history_platform_token: 'history-token',
-    })
-  })
-
-  it('returns null when History Server fields are partly filled', () => {
-    expect(
-      connectionPatch('spark', {
-        url: 'https://spark.example.com',
-        platformToken: 'p',
-        appToken: 'a',
-        historyUrl: 'https://history.example.com',
-        historyPlatformToken: '',
-      })
-    ).toBe(null)
-  })
-
-  it('includes the trimmed Worker UI publish link when present', () => {
-    expect(
-      connectionPatch('spark', {
-        url: 'https://spark.example.com',
-        platformToken: 'p',
-        appToken: 'a',
-        workerUrl: ' https://worker-ui.example.com/?_token=t ',
-      })
-    ).toEqual({
-      connection_url: 'https://spark.example.com',
-      platform_token: 'p',
-      app_token: 'a',
-      worker_ui_url: 'https://worker-ui.example.com/?_token=t',
-    })
-  })
-
-  it('sends only the Worker UI publish link in edit mode when the connection is untouched', () => {
-    expect(
-      connectionPatch('spark', {
-        url: '',
-        platformToken: '',
-        appToken: '',
-        workerUrl: 'https://worker-ui.example.com/?_token=t',
-      })
-    ).toEqual({
-      worker_ui_url: 'https://worker-ui.example.com/?_token=t',
+      connection_url: sparkValues.url,
+      app_token: sparkValues.appToken,
+      master_ui_url: 'https://master.example.com/?_token=t',
     })
   })
 })
@@ -534,7 +339,6 @@ describe('providerPrefill', () => {
 
   it('stays empty when nothing was customised, whatever the effective provider says', () => {
     const derivedNeon = { provider: 'Neon', provider_custom: null }
-    // An older response may not carry provider_custom at all
     const derivedTiDB: { provider: string; provider_custom?: string | null } = { provider: 'TiDB' }
     expect(providerPrefill(derivedNeon)).toBe('')
     expect(providerPrefill(derivedTiDB)).toBe('')

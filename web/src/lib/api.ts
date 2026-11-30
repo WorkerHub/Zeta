@@ -490,13 +490,8 @@ export const adminApi = {
   // One live connection to a pasted target; stores nothing. The registration form gates its save
   // button on a passing result for the exact values it is about to submit. `kind` defaults to
   // postgres on the worker, which is what this endpoint served before MySQL existed. Spark sends
-  // its publish address as `connection_url` plus the two tokens.
-  testConnection: (body: {
-    connection_url: string
-    kind?: 'postgres' | 'mysql' | 'spark'
-    platform_token?: string
-    app_token?: string
-  }) =>
+  // its Query Service publish link as `connection_url` plus the app token.
+  testConnection: (body: { connection_url: string; kind?: 'postgres' | 'mysql' | 'spark'; app_token?: string }) =>
     apiFetch<{
       ok: boolean
       kind?: 'postgres' | 'mysql' | 'spark'
@@ -506,15 +501,12 @@ export const adminApi = {
   createDatabase: (body: {
     kind?: DbKind
     connection_url?: string
-    platform_token?: string
     app_token?: string
     ui_url?: string
-    ui_platform_token?: string
     livy_url?: string
-    livy_platform_token?: string
     history_url?: string
-    history_platform_token?: string
     worker_ui_url?: string
+    master_ui_url?: string
     cf_database_id?: string
     name?: string
     description?: string
@@ -529,15 +521,12 @@ export const adminApi = {
       cf_database_id?: string
       provider?: string
       connection_url?: string
-      platform_token?: string
       app_token?: string
       ui_url?: string
-      ui_platform_token?: string
       livy_url?: string
-      livy_platform_token?: string
       history_url?: string
-      history_platform_token?: string
       worker_ui_url?: string
+      master_ui_url?: string
     }
   ) => apiFetch<{ message: string }>(`/admin/databases/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteDatabase: (id: string) => apiFetch<{ message: string }>(`/admin/databases/${id}`, { method: 'DELETE' }),
