@@ -91,6 +91,7 @@ In your GitHub repo → **Settings → Secrets and variables → Actions**:
 | `R2_JAR_BUCKET` | *(Optional, default `zeta`.)* The R2 bucket name for Spark jar uploads. Injected into `wrangler.toml`'s `[[r2_buckets]]` and `[vars] R2_JAR_BUCKET` at deploy time — create a bucket named `zeta` to get started, or set this to a custom name; the real bucket name never appears in public code. |
 | `R2_ACCESS_KEY_ID` | R2 API token Access Key ID (required, **Object Read & Write**) — used to presign the S3 SigV4 upload/download URLs. |
 | `R2_SECRET_ACCESS_KEY` | R2 API token Secret Access Key (required, **Object Read & Write**) — used to presign the S3 SigV4 upload/download URLs. |
+| `WAKER_SIGNING_KEY` | *(Optional.)* Signing key for the Waker static task `log-archive-cleanup` — see [Scheduled cleanup](#scheduled-cleanup-waker-task). Three-state: **unset/empty** → the deploy materialises `CRON_SCHEDULE` into the official Cron Trigger; **`false`** (verbatim) → no scheduling; **any other value** → the Waker task owns scheduling and each callback is verified against this key. Static tasks use only this key — no project token. |
 
 **Variables** (plain-text, for non-sensitive IDs):
 
@@ -109,7 +110,7 @@ In your GitHub repo → **Settings → Secrets and variables → Actions**:
 
 ### Step 3 — Configure Cloudflare Worker secrets & variables
 
-The Worker secrets `JWT_SECRET`, `SETUP_SECRET`, `CLOUDFLARE_API_TOKEN`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (`CLOUDFLARE_API_TOKEN` is the token the workflow uses for deploy authentication, so it needs **D1 → Edit**; `R2_ACCESS_KEY_ID`/`R2_SECRET_ACCESS_KEY` are a dedicated R2 API token with **Object Read & Write**) are injected at deploy time from the **GitHub Secrets** you set in Step 2 (the deploy workflow passes them to `wrangler deploy --secrets-file`) — do **not** set them here. The remaining values are deployment-specific and set **directly in the Cloudflare dashboard**, not in GitHub. `APP_URL` is a Cloudflare **Worker Variable** (dashboard, type *Text*) — **not a GitHub Secret**.
+The Worker secrets `JWT_SECRET`, `SETUP_SECRET`, `CLOUDFLARE_API_TOKEN`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `WAKER_SIGNING_KEY` (`CLOUDFLARE_API_TOKEN` is the token the workflow uses for deploy authentication, so it needs **D1 → Edit**; `R2_ACCESS_KEY_ID`/`R2_SECRET_ACCESS_KEY` are a dedicated R2 API token with **Object Read & Write**; `WAKER_SIGNING_KEY` is the optional Waker static-task signing key — see [Scheduled cleanup](#scheduled-cleanup-waker-task)) are injected at deploy time from the **GitHub Secrets** you set in Step 2 (the deploy workflow passes them to `wrangler deploy --secrets-file`) — do **not** set them here. The remaining values are deployment-specific and set **directly in the Cloudflare dashboard**, not in GitHub. `APP_URL` is a Cloudflare **Worker Variable** (dashboard, type *Text*) — **not a GitHub Secret**.
 
 Go to **Workers & Pages → zeta → Settings → Variables and Secrets**:
 
@@ -187,6 +188,22 @@ On new installs, registration closes as soon as that first account exists. After
 - Create accounts in **Admin → Users**, or open self-registration in **Admin → Settings** (consider also requiring email verification and 2FA there once an email provider is configured)
 - Add queryable D1 databases in **Admin → Databases**
 - Grant users access in **Admin → Databases → Permissions**
+
+---
+
+## Scheduled cleanup (Waker task)
+
+Zeta's periodic cleanup runs as a **Waker static task**, not a Cloudflare Cron Trigger. The single job `log-archive-cleanup` is registered **by hand in the Waker task-management UI** — CI/deploy never calls a registration API, and the repo does not declare a `CRON_SCHEDULE` Variable for it (that Variable belongs to the official-Cron fallback below, not to the Waker task).
+
+- **Job name:** `log-archive-cleanup` — the only Waker job (`WAKER_CLEANUP_JOB_NAME` in `worker/src/lib/waker.ts`).
+- **Schedule expression:** `0 0 * * *` (Cloudflare's 5-field cron dialect — minute hour day month weekday) at UTC, i.e. 08:00 Beijing time.
+- **What it does:** one job runs both 7-day retention cleanups:
+  - clears archived driver-log bodies (`livy_batches.log_body`) older than 7 days, keeping each registration row (`pruneArchivedLogs`);
+  - deletes expired Spark jar uploads — the R2 object plus its registration row (`pruneExpiredJarUploads`).
+- **Credentials:** the static task uses **only** the `WAKER_SIGNING_KEY` GitHub Secret — no project token. The platform signs each callback and the Worker verifies it at `POST /_waker/execute` before running anything (fail closed: missing key → `500 signing_key_missing`, bad signature → `401`).
+- **Callback:** `https://<your-domain>/_waker/execute`.
+
+For self-hosted copies without a Waker platform, leave `WAKER_SIGNING_KEY` unset and set the `CRON_SCHEDULE` GitHub Variable instead (for example `0 0 * * *`): the deploy then materialises it into the official Cron Trigger and the same cleanup runs from the Worker's `scheduled()` handler. `WAKER_SIGNING_KEY` is three-state — **unset/empty** → official Cron, **`false`** (verbatim) → no scheduling, **any other value** → the Waker task owns scheduling.
 
 ---
 
@@ -333,6 +350,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | `R2_JAR_BUCKET` | Secret | *(Optional, default `zeta`.)* R2 bucket name for Spark jar uploads; injected into `[[r2_buckets]]` and `[vars] R2_JAR_BUCKET` at deploy time (never in public code) |
 | `R2_ACCESS_KEY_ID` | Secret | Dedicated R2 API token Access Key ID (Object Read & Write) for S3 SigV4 presign |
 | `R2_SECRET_ACCESS_KEY` | Secret | Dedicated R2 API token Secret Access Key (Object Read & Write) for S3 SigV4 presign |
+| `WAKER_SIGNING_KEY` | Secret | *(Optional.)* Waker static-task signing key for the `log-archive-cleanup` job callback (see [Scheduled cleanup](#scheduled-cleanup-waker-task)). Three-state: unset/empty → official Cron Trigger from `CRON_SCHEDULE`; `false` → no scheduling; any other value → the Waker task owns scheduling. Static tasks use only this key — no project token. |
 | `CLOUDFLARE_ACCOUNT_ID` | Variable | Cloudflare account ID |
 | `D1_DATABASE_NAME` | Variable | D1 database name (e.g. `zeta-db`) |
 | `D1_DATABASE_ID` | Variable | D1 database ID |
