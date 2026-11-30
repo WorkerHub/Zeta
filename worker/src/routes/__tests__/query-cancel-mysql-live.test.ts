@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getMigrations } from '../../lib/migrations'
 import { sealSecret } from '../../lib/secrets'
 import type { Env } from '../../types'
-import { bearer, callWorker, fakeEnv, postJson } from './fakes'
+import { bearer, callWorker, callWorkerBatch, fakeEnv, postJson } from './fakes'
 import { sqliteD1 } from './sqlite-d1'
 
 // Opt-in live test for cancellation against a real TiDB Cloud Starter instance (the team's
@@ -39,6 +39,8 @@ describe.skipIf(!LIVE_URL)('TiDB cancellation against a live instance', () => {
 
   const post = async (env: Env, path: string, body: unknown) =>
     callWorker(env, path, postJson(body, { headers: await bearer(env, 'a1', 'admin') }))
+  const postBatch = async (env: Env, body: unknown) =>
+    callWorkerBatch(env, '/api/query/batch', postJson(body, { headers: await bearer(env, 'a1', 'admin') }))
 
   it('stops the batch after the running statement, which still completes', { timeout: 120_000 }, async () => {
     const env = await liveEnv()
@@ -51,7 +53,7 @@ describe.skipIf(!LIVE_URL)('TiDB cancellation against a live instance', () => {
 
     const executionId = crypto.randomUUID()
     const started = Date.now()
-    const pending = post(env, '/api/query/batch', {
+    const pending = postBatch(env, {
       databaseId: 'my1',
       statements: ['select sleep(4) as s', 'select 2 as b'],
       executionId,
@@ -61,20 +63,16 @@ describe.skipIf(!LIVE_URL)('TiDB cancellation against a live instance', () => {
     expect(cancelled.status).toBe(200)
     expect(await cancelled.json()).toEqual({ ok: true, cancelled: true })
 
-    const res = await pending
+    const { status, body } = await pending
     const elapsed = Date.now() - started
     console.log(`[mysql-cancel-live] batch answered after ${elapsed} ms for a 4 s statement`)
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as {
-      results: Array<{ sql?: string; results?: unknown[]; cancelled?: boolean }>
-      cancelled: boolean
-      halted: boolean
-    }
+    expect(status).toBe(200)
+    const results = body.results as Array<{ sql?: string; results?: unknown[]; cancelled?: boolean }>
     // The first statement reached the server and ran to completion (there is no kill here), the
     // second never started
-    expect(body.results).toHaveLength(1)
-    expect(body.results[0]!.results).toEqual([{ s: '0' }])
-    expect(body.results[0]!.cancelled).toBeUndefined()
+    expect(results).toHaveLength(1)
+    expect(results[0]!.results).toEqual([{ s: '0' }])
+    expect(results[0]!.cancelled).toBeUndefined()
     expect(body.cancelled).toBe(true)
     expect(body.halted).toBe(false)
     // The statement was not aborted client-side: the batch waited for its full 4 s

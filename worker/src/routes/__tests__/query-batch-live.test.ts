@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getMigrations } from '../../lib/migrations'
 import { sealSecret } from '../../lib/secrets'
 import type { Env } from '../../types'
-import { bearer, callWorker, fakeEnv, postJson } from './fakes'
+import { bearer, callWorker, callWorkerBatch, fakeEnv, postJson } from './fakes'
 import { sqliteD1 } from './sqlite-d1'
 
 // Opt-in live test for the batch's stop-at-first-error rule, against a real PostgreSQL server (the
@@ -37,13 +37,15 @@ describe.skipIf(!LIVE_URL)('batch stop-at-first-error against a live PostgreSQL 
 
   const post = async (env: Env, path: string, body: unknown) =>
     callWorker(env, path, postJson(body, { headers: await bearer(env, 'a1', 'admin') }))
+  const postBatch = async (env: Env, body: unknown) =>
+    callWorkerBatch(env, '/api/query/batch', postJson(body, { headers: await bearer(env, 'a1', 'admin') }))
 
   it('answers the two attempted statements and never runs the one after the failure', {
     timeout: 120_000,
   }, async () => {
     const env = await liveEnv()
     try {
-      const res = await post(env, '/api/query/batch', {
+      const { status, body } = await postBatch(env, {
         databaseId: 'pg1',
         statements: [
           `create table ${table} (id int)`,
@@ -51,17 +53,14 @@ describe.skipIf(!LIVE_URL)('batch stop-at-first-error against a live PostgreSQL 
           `insert into ${table} values (1)`,
         ],
       })
-      expect(res.status).toBe(200)
-      const body = (await res.json()) as {
-        results: Array<{ sql: string; error?: string }>
-        halted?: boolean
-      }
-      console.log(`[query-batch-live] results=${body.results.length} halted=${String(body.halted)}`)
-      console.log(`[query-batch-live] failed statement: ${String(body.results[1]?.error)}`)
+      expect(status).toBe(200)
+      const results = body.results as Array<{ sql: string; error?: string }>
+      console.log(`[query-batch-live] results=${results.length} halted=${String(body.halted)}`)
+      console.log(`[query-batch-live] failed statement: ${String(results[1]?.error)}`)
 
-      expect(body.results).toHaveLength(2)
-      expect(body.results[0]!.error).toBeUndefined()
-      expect(body.results[1]!.error).toMatch(/missing|does not exist/i)
+      expect(results).toHaveLength(2)
+      expect(results[0]!.error).toBeUndefined()
+      expect(results[1]!.error).toMatch(/missing|does not exist/i)
       expect(body.halted).toBe(true)
 
       // The insert that followed the failure never ran: the table it would have written to is empty

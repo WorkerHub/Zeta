@@ -3,7 +3,7 @@ import { getMigrations } from '../../lib/migrations'
 import { sealSecret } from '../../lib/secrets'
 import type { Permission } from '../../lib/sql-guard'
 import type { Env } from '../../types'
-import { bearer, callWorker, fakeEnv, postJson } from './fakes'
+import { bearer, callWorker, callWorkerBatch, fakeEnv, postJson } from './fakes'
 import { sqliteD1 } from './sqlite-d1'
 
 // PostgreSQL targets on the query routes. The executor itself is replaced by a scripted session, so
@@ -86,6 +86,8 @@ async function pgEnv(storedPermission: Permission = 'read'): Promise<Env> {
 
 const post = (env: Env, path: string, body: unknown, headers: Record<string, string>) =>
   callWorker(env, path, postJson(body, { headers }))
+const postBatch = (env: Env, body: unknown, headers: Record<string, string>) =>
+  callWorkerBatch(env, '/api/query/batch', postJson(body, { headers }))
 
 describe('query a PostgreSQL target', () => {
   it('decrypts the stored connection, hands the read to the session and closes it', async () => {
@@ -119,15 +121,14 @@ describe('query a PostgreSQL target', () => {
   it('reuses one connection for a batch, in statement order, and closes it once', async () => {
     const env = await pgEnv()
     pg.queue.push({ results: [{ n: 1 }] }, { results: [{ n: 2 }] }, { results: [{ n: 3 }] })
-    const res = await post(
+    const { status, body } = await postBatch(
       env,
-      '/api/query/batch',
       { databaseId: 'pg1', statements: ['SELECT 1', 'SELECT 2', 'SELECT 3'] },
       await bearer(env, 'a1', 'admin')
     )
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as { results: Array<{ results: unknown[] }>; halted?: boolean }
-    expect(body.results.map((r) => r.results)).toEqual([[{ n: 1 }], [{ n: 2 }], [{ n: 3 }]])
+    expect(status).toBe(200)
+    const results = body.results as Array<{ results: unknown[] }>
+    expect(results.map((r) => r.results)).toEqual([[{ n: 1 }], [{ n: 2 }], [{ n: 3 }]])
     expect(body.halted).toBe(false)
     expect(pg.opened).toHaveLength(1)
     expect(pg.opened[0]!.runs).toHaveLength(3)
@@ -141,17 +142,16 @@ describe('query a PostgreSQL target', () => {
       { error: { message: 'relation "t" does not exist', kind: 'sql' } },
       { results: [{ n: 3 }] }
     )
-    const res = await post(
+    const { status, body } = await postBatch(
       env,
-      '/api/query/batch',
       { databaseId: 'pg1', statements: ['SELECT 1', 'SELECT * FROM t', 'SELECT 3'] },
       await bearer(env, 'a1', 'admin')
     )
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as { results: Array<{ error?: string; results: unknown[] }>; halted?: boolean }
-    expect(body.results).toHaveLength(2)
-    expect(body.results[0]!.results).toEqual([{ n: 1 }])
-    expect(body.results[1]!.error).toBe('relation "t" does not exist')
+    expect(status).toBe(200)
+    const results = body.results as Array<{ error?: string; results: unknown[] }>
+    expect(results).toHaveLength(2)
+    expect(results[0]!.results).toEqual([{ n: 1 }])
+    expect(results[1]!.error).toBe('relation "t" does not exist')
     expect(body.halted).toBe(true)
     // The third statement never reached the session
     expect(pg.opened[0]!.runs).toHaveLength(2)

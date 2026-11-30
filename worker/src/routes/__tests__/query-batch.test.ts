@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Env } from '../../types'
-import { bearer, callWorker, fakeD1, fakeEnv, postJson } from './fakes'
+import { batchBody, bearer, callWorkerStream, fakeD1, fakeEnv, parseNdjson, postJson } from './fakes'
 
-// POST /api/query/batch stops at the first failure: a statement rejected before it runs (MySQL
-// translation error, permission check, application-database guardrail) or one that fails while
-// running ends the batch with its own result kept, and the response says `halted: true`. A batch
-// that runs to the end answers `halted: false` — the field is always there.
+// POST /api/query/batch streams its statements as NDJSON events, one line per event, and stops at
+// the first failure: a statement rejected before it runs (MySQL translation error, permission check,
+// application-database guardrail) or one that fails while running ends the batch with its own result
+// kept. `done.halted` is true for those, false when every statement ran.
 
 const APP_DB = '11111111-1111-4111-8111-111111111111'
 const DB_1 = '22222222-2222-4222-8222-222222222222'
@@ -59,13 +59,18 @@ async function batch(
   statements: string[],
   userId = 'u1',
   role: 'admin' | 'member' = 'member'
-): Promise<{ status: number; body: { results: Array<{ sql: string; error?: string }>; halted?: boolean } }> {
-  const res = await callWorker(
+): Promise<{
+  status: number
+  body: ReturnType<typeof batchBody>
+  events: Array<Record<string, unknown>>
+}> {
+  const res = await callWorkerStream(
     env,
     '/api/query/batch',
     postJson({ databaseId: 'db1', statements }, { headers: await bearer(env, userId, role) })
   )
-  return { status: res.status, body: (await res.json()) as never }
+  const text = await res.text()
+  return { status: res.status, body: batchBody(text), events: parseNdjson(text) }
 }
 
 describe('batch execution stops at the first failure', () => {
@@ -152,5 +157,63 @@ describe('batch execution that runs to the end', () => {
 
     expect(body.results.map((r) => r.sql)).toEqual(['SELECT 1', 'SELECT 2'])
     expect(body.halted).toBe(false)
+  })
+})
+
+describe('batch NDJSON event sequence', () => {
+  it('answers with the application/x-ndjson content type', async () => {
+    const env = batchEnv()
+    const fetchMock = fetchScript(d1Ok(1))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await callWorkerStream(
+      env,
+      '/api/query/batch',
+      postJson({ databaseId: 'db1', statements: ['SELECT 1'] }, { headers: await bearer(env, 'u1') })
+    )
+
+    expect(res.headers.get('content-type')).toBe('application/x-ndjson')
+  })
+
+  it('emits started → two statements → done, and never starts the third statement on failure', async () => {
+    const env = batchEnv()
+    const fetchMock = fetchScript(d1Ok(1), d1Error('no such table: t'), d1Ok(3))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { events } = await batch(env, ['SELECT 1', 'SELECT * FROM t', 'SELECT 3'])
+
+    expect(events.map((e) => e.type)).toEqual([
+      'started',
+      'statement_started',
+      'statement_done',
+      'statement_started',
+      'statement_done',
+      'done',
+    ])
+    expect(events[0]).toMatchObject({
+      type: 'started',
+      statementCount: 3,
+      run_id: null,
+      seq: null,
+      executed_at: expect.any(Number),
+    })
+    expect(events[1]).toEqual({ type: 'statement_started', index: 0 })
+    expect(events[2]).toMatchObject({
+      type: 'statement_done',
+      index: 0,
+      result: { sql: 'SELECT 1' },
+    })
+    expect((events[2]!.result as { error?: string }).error).toBeUndefined()
+    expect(events[3]).toEqual({ type: 'statement_started', index: 1 })
+    expect(events[4]).toMatchObject({
+      type: 'statement_done',
+      index: 1,
+      result: { sql: 'SELECT * FROM t', error: 'no such table: t' },
+    })
+    expect(events[5]).toEqual({ type: 'done', halted: true, cancelled: false })
+    // The third statement never started or finished
+    expect(events.some((e) => e.type === 'statement_started' && e.index === 2)).toBe(false)
+    expect(events.some((e) => e.type === 'statement_done' && e.index === 2)).toBe(false)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })
