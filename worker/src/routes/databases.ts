@@ -9,6 +9,7 @@ import type { SparkAccess } from '../lib/spark-access'
 import {
   checkDatabaseHasHistoryServer,
   checkDatabaseHasSparkUi,
+  checkDatabaseHasWorkerUi,
   checkHasLivy,
   normalizeSparkAccess,
 } from '../lib/spark-access'
@@ -70,6 +71,7 @@ databases.get('/', async (c) => {
         const has_spark_ui = await checkDatabaseHasSparkUi(c.env, db)
         const has_livy = await checkHasLivy(c.env, db)
         const has_history_server = await checkDatabaseHasHistoryServer(c.env, db)
+        const has_worker_ui = await checkDatabaseHasWorkerUi(c.env, db)
         return {
           id: db.id,
           name: db.name,
@@ -85,6 +87,7 @@ databases.get('/', async (c) => {
           has_spark_ui,
           has_livy,
           has_history_server,
+          has_worker_ui,
         }
       })
     )

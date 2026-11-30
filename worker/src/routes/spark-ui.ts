@@ -4,6 +4,7 @@ import { createSparkUiSessionToken, verifySparkUiSessionToken } from '../lib/aut
 import { tables } from '../lib/db'
 import { openSecret } from '../lib/secrets'
 import { normalizeSparkAccess } from '../lib/spark-access'
+import { rewriteSparkWorkerLink } from '../lib/spark-worker-link'
 import { requireAuth } from '../middleware/auth'
 import { isSecure } from '../middleware/security'
 import type { DatabaseRow, Env, Variables } from '../types'
@@ -20,7 +21,16 @@ function stripSparkUiProxySegment(path: string): string {
   return path.replace(/^(\/spark-ui)?\/proxy\/[^/?#]+/, '$1')
 }
 
-export function rewriteSparkUiLocation(location: string, uiUrl: string, requestUrl?: string): string {
+export function rewriteSparkUiLocation(
+  location: string,
+  uiUrl: string,
+  requestUrl?: string,
+  databaseId?: string
+): string {
+  if (databaseId) {
+    const workerLink = rewriteSparkWorkerLink(location, databaseId)
+    if (workerLink) return workerLink
+  }
   try {
     const locUrl = new URL(location)
     const targetUrl = new URL(uiUrl)
@@ -80,9 +90,13 @@ export function rewriteSparkUiLocation(location: string, uiUrl: string, requestU
   }
 }
 
-export function rewriteSparkUiUrl(val: string, uiUrl: string, _requestUrl?: string): string {
+export function rewriteSparkUiUrl(val: string, uiUrl: string, _requestUrl?: string, databaseId?: string): string {
   if (!val || typeof val !== 'string') return val
   const trimmed = val.trim()
+  if (databaseId) {
+    const workerLink = rewriteSparkWorkerLink(trimmed, databaseId)
+    if (workerLink) return workerLink
+  }
   if (
     !trimmed ||
     trimmed.startsWith('#') ||
@@ -161,13 +175,13 @@ export function rewriteSparkUiUrl(val: string, uiUrl: string, _requestUrl?: stri
   return stripSparkUiProxySegment(`/spark-ui/${trimmed}`)
 }
 
-export function rewriteSparkUiHtml(html: string, uiUrl: string, requestUrl?: string): string {
+export function rewriteSparkUiHtml(html: string, uiUrl: string, requestUrl?: string, databaseId?: string): string {
   if (!html || typeof html !== 'string') return html
 
   // 1. Rewrite <base href="...">
   let result = html.replace(/<base(\s+[^>]*)?>/gi, (match) => {
     return match.replace(/href\s*=\s*(["'])(.*?)\1/i, (_m, quote, attrVal) => {
-      const rewritten = rewriteSparkUiUrl(attrVal, uiUrl, requestUrl)
+      const rewritten = rewriteSparkUiUrl(attrVal, uiUrl, requestUrl, databaseId)
       return `href=${quote}${rewritten}${quote}`
     })
   })
@@ -177,7 +191,7 @@ export function rewriteSparkUiHtml(html: string, uiUrl: string, requestUrl?: str
     let updatedRest = rest.replace(
       /\b(href|src|action)\s*=\s*(["'])(.*?)\2/gi,
       (_attrMatch: string, attrName: string, quote: string, attrVal: string) => {
-        const rewritten = rewriteSparkUiUrl(attrVal, uiUrl, requestUrl)
+        const rewritten = rewriteSparkUiUrl(attrVal, uiUrl, requestUrl, databaseId)
         return `${attrName}=${quote}${rewritten}${quote}`
       }
     )
@@ -190,7 +204,7 @@ export function rewriteSparkUiHtml(html: string, uiUrl: string, requestUrl?: str
             const trimmed = part.trim()
             const [src, ...restTokens] = trimmed.split(/\s+/)
             if (!src) return part
-            return [rewriteSparkUiUrl(src, uiUrl, requestUrl), ...restTokens].join(' ')
+            return [rewriteSparkUiUrl(src, uiUrl, requestUrl, databaseId), ...restTokens].join(' ')
           })
           .join(', ')
         return `srcset=${quote}${rewritten}${quote}`
@@ -382,13 +396,13 @@ async function handleSparkUi(c: Context<{ Bindings: Env; Variables: Variables }>
 
   const loc = resHeaders.get('location')
   if (loc) {
-    resHeaders.set('location', rewriteSparkUiLocation(loc, resolved.ui_url, c.req.url))
+    resHeaders.set('location', rewriteSparkUiLocation(loc, resolved.ui_url, c.req.url, resolved.db.id))
   }
 
   const contentType = resHeaders.get('content-type') || ''
   if (contentType.includes('text/html') || contentType.includes('application/xhtml+xml')) {
     const rawHtml = await proxyRes.text()
-    const rewrittenHtml = rewriteSparkUiHtml(rawHtml, resolved.ui_url, c.req.url)
+    const rewrittenHtml = rewriteSparkUiHtml(rawHtml, resolved.ui_url, c.req.url, resolved.db.id)
     return new Response(rewrittenHtml, {
       status: proxyRes.status,
       statusText: proxyRes.statusText,

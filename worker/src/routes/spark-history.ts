@@ -4,6 +4,7 @@ import { createHistoryServerSessionToken, verifyHistoryServerSessionToken } from
 import { tables } from '../lib/db'
 import { openSecret } from '../lib/secrets'
 import { normalizeSparkAccess } from '../lib/spark-access'
+import { rewriteSparkWorkerLink } from '../lib/spark-worker-link'
 import { requireAuth } from '../middleware/auth'
 import { isSecure } from '../middleware/security'
 import type { DatabaseRow, Env, Variables } from '../types'
@@ -33,7 +34,16 @@ function withMount(path: string): string {
   return `${HISTORY_MOUNT}/${trimmed}`
 }
 
-export function rewriteHistoryLocation(location: string, historyUrl: string, requestUrl?: string): string {
+export function rewriteHistoryLocation(
+  location: string,
+  historyUrl: string,
+  requestUrl?: string,
+  databaseId?: string
+): string {
+  if (databaseId) {
+    const workerLink = rewriteSparkWorkerLink(location, databaseId)
+    if (workerLink) return workerLink
+  }
   try {
     const locUrl = new URL(location)
     const targetUrl = new URL(historyUrl)
@@ -83,9 +93,19 @@ export function rewriteHistoryLocation(location: string, historyUrl: string, req
   }
 }
 
-export function rewriteHistoryUrl(val: string, historyUrl: string, _requestUrl?: string, baseUrl?: string): string {
+export function rewriteHistoryUrl(
+  val: string,
+  historyUrl: string,
+  _requestUrl?: string,
+  baseUrl?: string,
+  databaseId?: string
+): string {
   if (!val || typeof val !== 'string') return val
   const trimmed = val.trim()
+  if (databaseId) {
+    const workerLink = rewriteSparkWorkerLink(trimmed, databaseId)
+    if (workerLink) return workerLink
+  }
   if (
     !trimmed ||
     trimmed.startsWith('#') ||
@@ -151,7 +171,7 @@ export function rewriteHistoryUrl(val: string, historyUrl: string, _requestUrl?:
   return withMount(trimmed)
 }
 
-export function rewriteHistoryHtml(html: string, historyUrl: string, requestUrl?: string): string {
+export function rewriteHistoryHtml(html: string, historyUrl: string, requestUrl?: string, databaseId?: string): string {
   if (!html || typeof html !== 'string') return html
 
   // Resolve relative hrefs/srcs against the original <base href> when the page declares one.
@@ -168,7 +188,7 @@ export function rewriteHistoryHtml(html: string, historyUrl: string, requestUrl?
   // 1. Rewrite <base href="...">
   let result = html.replace(/<base(\s+[^>]*)?>/gi, (match) => {
     return match.replace(/href\s*=\s*(["'])(.*?)\1/i, (_m, quote, attrVal) => {
-      return `href=${quote}${rewriteHistoryUrl(attrVal, historyUrl, requestUrl)}${quote}`
+      return `href=${quote}${rewriteHistoryUrl(attrVal, historyUrl, requestUrl, undefined, databaseId)}${quote}`
     })
   })
 
@@ -177,7 +197,7 @@ export function rewriteHistoryHtml(html: string, historyUrl: string, requestUrl?
     let updatedRest = rest.replace(
       /\b(href|src|action)\s*=\s*(["'])(.*?)\2/gi,
       (_attrMatch: string, attrName: string, quote: string, attrVal: string) => {
-        return `${attrName}=${quote}${rewriteHistoryUrl(attrVal, historyUrl, requestUrl, baseUrl)}${quote}`
+        return `${attrName}=${quote}${rewriteHistoryUrl(attrVal, historyUrl, requestUrl, baseUrl, databaseId)}${quote}`
       }
     )
     updatedRest = updatedRest.replace(
@@ -189,7 +209,7 @@ export function rewriteHistoryHtml(html: string, historyUrl: string, requestUrl?
             const trimmed = part.trim()
             const [src, ...restTokens] = trimmed.split(/\s+/)
             if (!src) return part
-            return [rewriteHistoryUrl(src, historyUrl, requestUrl, baseUrl), ...restTokens].join(' ')
+            return [rewriteHistoryUrl(src, historyUrl, requestUrl, baseUrl, databaseId), ...restTokens].join(' ')
           })
           .join(', ')
         return `srcset=${quote}${rewritten}${quote}`
@@ -373,13 +393,13 @@ async function handleSparkHistory(c: Context<{ Bindings: Env; Variables: Variabl
 
   const loc = resHeaders.get('location')
   if (loc) {
-    resHeaders.set('location', rewriteHistoryLocation(loc, resolved.history_url, c.req.url))
+    resHeaders.set('location', rewriteHistoryLocation(loc, resolved.history_url, c.req.url, resolved.db.id))
   }
 
   const contentType = resHeaders.get('content-type') || ''
   if (contentType.includes('text/html') || contentType.includes('application/xhtml+xml')) {
     const rawHtml = await proxyRes.text()
-    const rewrittenHtml = rewriteHistoryHtml(rawHtml, resolved.history_url, c.req.url)
+    const rewrittenHtml = rewriteHistoryHtml(rawHtml, resolved.history_url, c.req.url, resolved.db.id)
     return new Response(rewrittenHtml, {
       status: proxyRes.status,
       statusText: proxyRes.statusText,

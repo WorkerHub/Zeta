@@ -16,6 +16,7 @@ import { runSetup } from '../lib/setup'
 import {
   checkDatabaseHasHistoryServer,
   checkDatabaseHasSparkUi,
+  checkDatabaseHasWorkerUi,
   checkHasLivy,
   normalizeSparkAccess,
 } from '../lib/spark-access'
@@ -309,6 +310,7 @@ interface ConnectionBody {
   livy_platform_token?: unknown
   history_url?: unknown
   history_platform_token?: unknown
+  worker_ui_url?: unknown
 }
 
 // Proves pasted credentials against the real server before anything is saved. Registration,
@@ -336,6 +338,7 @@ async function verifyConnection(
       livy_platform_token: body.livy_platform_token,
       history_url: body.history_url,
       history_platform_token: body.history_platform_token,
+      worker_ui_url: body.worker_ui_url,
     })
     if (!access.ok) return c.json({ error: access.error }, 400)
     try {
@@ -389,6 +392,7 @@ async function adminDatabaseDto(env: Env, row: DatabaseRow) {
   const has_spark_ui = await checkDatabaseHasSparkUi(env, row)
   const has_livy = await checkHasLivy(env, row)
   const has_history_server = await checkDatabaseHasHistoryServer(env, row)
+  const has_worker_ui = await checkDatabaseHasWorkerUi(env, row)
   return {
     ...rest,
     kind,
@@ -398,6 +402,7 @@ async function adminDatabaseDto(env: Env, row: DatabaseRow) {
     has_spark_ui,
     has_livy,
     has_history_server,
+    has_worker_ui,
     is_app_db: isAppDb(env, row.cf_database_id),
   }
 }
@@ -492,6 +497,7 @@ admin.post('/databases', async (c) => {
       livy_platform_token?: unknown
       history_url?: unknown
       history_platform_token?: unknown
+      worker_ui_url?: unknown
       provider?: unknown
     }>()
     .catch(() => null)
@@ -508,6 +514,9 @@ admin.post('/databases', async (c) => {
   }
   if (kind !== 'spark' && (body.history_url !== undefined || body.history_platform_token !== undefined)) {
     return c.json({ error: 'History Server is only available for Spark databases.' }, 400)
+  }
+  if (kind !== 'spark' && body.worker_ui_url !== undefined) {
+    return c.json({ error: 'Worker UI is only available for Spark databases.' }, 400)
   }
 
   // Display-only label; a blank value keeps the engine's own provider.
@@ -623,6 +632,7 @@ admin.patch('/databases/:id', async (c) => {
       livy_platform_token?: unknown
       history_url?: unknown
       history_platform_token?: unknown
+      worker_ui_url?: unknown
       provider?: unknown
     }>()
     .catch(() => null)
@@ -659,6 +669,9 @@ admin.patch('/databases/:id', async (c) => {
   if (rowKind !== 'spark' && (body.history_url !== undefined || body.history_platform_token !== undefined)) {
     return c.json({ error: 'History Server is only available for Spark databases.' }, 400)
   }
+  if (rowKind !== 'spark' && body.worker_ui_url !== undefined) {
+    return c.json({ error: 'Worker UI is only available for Spark databases.' }, 400)
+  }
 
   const updates: string[] = []
   const bindings: unknown[] = []
@@ -674,6 +687,7 @@ admin.patch('/databases/:id', async (c) => {
     let livyTokenToPass = body.livy_platform_token
     let historyUrlToPass = body.history_url
     let historyTokenToPass = body.history_platform_token
+    let workerUiUrlToPass = body.worker_ui_url
     if (
       rowKind === 'spark' &&
       row.connection_secret &&
@@ -682,7 +696,8 @@ admin.patch('/databases/:id', async (c) => {
         livyUrlToPass === undefined ||
         livyTokenToPass === undefined ||
         historyUrlToPass === undefined ||
-        historyTokenToPass === undefined)
+        historyTokenToPass === undefined ||
+        workerUiUrlToPass === undefined)
     ) {
       try {
         const existing = JSON.parse(await openSecret(c.env, row.connection_secret))
@@ -692,6 +707,13 @@ admin.patch('/databases/:id', async (c) => {
         if (livyTokenToPass === undefined) livyTokenToPass = existing.livy_platform_token
         if (historyUrlToPass === undefined) historyUrlToPass = existing.history_url
         if (historyTokenToPass === undefined) historyTokenToPass = existing.history_platform_token
+        if (workerUiUrlToPass === undefined) {
+          const workerUrl = typeof existing.worker_url === 'string' ? existing.worker_url : ''
+          const workerToken = typeof existing.worker_platform_token === 'string' ? existing.worker_platform_token : ''
+          if (workerUrl && workerToken) {
+            workerUiUrlToPass = `${workerUrl}?${new URLSearchParams({ _token: workerToken }).toString()}`
+          }
+        }
       } catch {
         /* ignore */
       }
@@ -704,6 +726,7 @@ admin.patch('/databases/:id', async (c) => {
       livy_platform_token: livyTokenToPass,
       history_url: historyUrlToPass,
       history_platform_token: historyTokenToPass,
+      worker_ui_url: workerUiUrlToPass,
     })
     if (verified instanceof Response) return verified
     updates.push(`connection_secret = ?${i++}`)
@@ -715,7 +738,8 @@ admin.patch('/databases/:id', async (c) => {
       body.livy_url !== undefined ||
       body.livy_platform_token !== undefined ||
       body.history_url !== undefined ||
-      body.history_platform_token !== undefined)
+      body.history_platform_token !== undefined ||
+      body.worker_ui_url !== undefined)
   ) {
     if (!row.connection_secret) {
       return c.json({ error: 'Database has no connection credentials configured.' }, 400)
@@ -727,7 +751,7 @@ admin.patch('/databases/:id', async (c) => {
     } catch {
       return c.json({ error: 'The stored connection for this database could not be read.' }, 500)
     }
-    const merged = {
+    const merged: Record<string, unknown> = {
       ...storedAccess,
       ui_url:
         body.ui_url !== undefined
@@ -765,6 +789,19 @@ admin.patch('/databases/:id', async (c) => {
             ? undefined
             : body.history_platform_token
           : storedAccess.history_platform_token,
+    }
+    if (body.worker_ui_url !== undefined) {
+      // A blank clears the Worker UI; otherwise the pasted publish link replaces the stored
+      // address + token pair, which normalizeSparkAccess splits back into its stored shape.
+      if (body.worker_ui_url === '' || body.worker_ui_url === null) {
+        delete merged.worker_url
+        delete merged.worker_platform_token
+        delete merged.worker_ui_url
+      } else {
+        merged.worker_ui_url = body.worker_ui_url
+        delete merged.worker_url
+        delete merged.worker_platform_token
+      }
     }
     const normalized = normalizeSparkAccess(merged)
     if (!normalized.ok) return c.json({ error: normalized.error }, 400)

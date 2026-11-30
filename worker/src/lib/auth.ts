@@ -114,11 +114,22 @@ export interface HistoryServerSessionPayload extends RegisteredClaims {
   type: 'history_server'
 }
 
+export interface WorkerUiSessionPayload extends RegisteredClaims {
+  sub: string
+  role: 'admin' | 'member'
+  db: string
+  jti: string
+  iat: number
+  exp: number
+  type: 'worker_ui'
+}
+
 const ACCESS_TTL = 15 * 60 // 15 min
 const REFRESH_TTL = 7 * 24 * 3600 // 7 days
 const PENDING_TTL = 10 * 60 // 10 min
 export const SPARK_UI_SESSION_TTL = 24 * 3600 // 24 hours
 export const HISTORY_SERVER_SESSION_TTL = 24 * 3600 // 24 hours
+export const WORKER_UI_SESSION_TTL = 24 * 3600 // 24 hours
 
 async function hmacKey(secret: string): Promise<CryptoKey> {
   return crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
@@ -307,6 +318,35 @@ export async function verifyHistoryServerSessionToken(
   if (!token) return null
   const payload = await verifyJwt<HistoryServerSessionPayload>(token, env)
   if (payload?.type !== 'history_server') return null
+  return payload
+}
+
+export async function createWorkerUiSessionToken(
+  args: { userId: string; role: 'admin' | 'member'; databaseId: string },
+  env: JwtEnv
+): Promise<string> {
+  const now = Math.floor(Date.now() / 1000)
+  return signJwt(
+    {
+      sub: args.userId,
+      role: args.role,
+      db: args.databaseId,
+      jti: crypto.randomUUID(),
+      iat: now,
+      exp: now + WORKER_UI_SESSION_TTL,
+      type: 'worker_ui',
+    },
+    env
+  )
+}
+
+export async function verifyWorkerUiSessionToken(
+  token: string | undefined,
+  env: JwtEnv
+): Promise<WorkerUiSessionPayload | null> {
+  if (!token) return null
+  const payload = await verifyJwt<WorkerUiSessionPayload>(token, env)
+  if (payload?.type !== 'worker_ui') return null
   return payload
 }
 
