@@ -51,11 +51,15 @@ GitHub's blame view reads the file automatically.
 
 1. Create D1 + KV namespaces in Cloudflare dashboard
 2. Fill real IDs into `wrangler.toml` (replace `*_PLACEHOLDER`)
-3. Set the three CI secrets as GitHub repo secrets (the deploy workflow injects them via `wrangler deploy --secrets-file`):
+3. Set these CI secrets as GitHub repo secrets (the deploy workflow injects them via `wrangler deploy --secrets-file`; `R2_JAR_BUCKET` is injected by `patch-wrangler.mjs` into `[[r2_buckets]]` and `[vars]`):
    - `JWT_SECRET` — random 64-char string
    - `SETUP_SECRET` — random string that protects the setup endpoint
    - `CLOUDFLARE_API_TOKEN` — the same Cloudflare API token used for `wrangler deploy` authentication, so give it `D1 → Edit` permission (account-scoped); at runtime it is the credential that lists and queries the D1 databases added in the admin panel
+   - `R2_JAR_BUCKET` — optional R2 bucket name for Spark jar uploads; defaults to `zeta` when unset (create a bucket named `zeta`, or set this to a custom name)
+   - `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` — a dedicated R2 API token with **Object Read & Write**, used only to presign S3 SigV4 upload/download URLs (see `worker/src/lib/r2-presign.ts`)
    `ENCRYPTION_KEY` stays **Dashboard-only** (not in GitHub Secrets / CI): keep the existing Cloudflare secret as-is — a new value makes stored TOTP credentials and encrypted config undecryptable.
+
+   The `SPARK_JARS` R2 binding in `wrangler.toml` serves server-side `head`/`delete`; the bucket also needs a CORS rule for the browser's direct `PUT`.
 4. Set Worker vars:
    - `APP_URL` — your custom domain (e.g. `https://zeta.example.com`); must be the `https://` URL users open (sole CORS origin, passkey RP ID, JWT `iss`/`aud` — changing it signs everybody out). This is a Dashboard **Worker Variable** — **not a GitHub Secret**.
    - `TABLE_PREFIX` — (optional) prefix for all internal tables. Three states: **unset** → default prefix `zeta`; **set to a value** → that value verbatim, case preserved, with `_` appended (`kp` → `kp_users`, `ZETA` → `ZETA_users`); **set to an empty string** → no prefix. Must be set **before** running setup. Cannot be changed after initialisation. **Upgrade warning:** a deployment that never set `TABLE_PREFIX` used **no prefix** before the three-state change; after upgrading, an unset prefix resolves to `zeta` (different tables). Set it explicitly before upgrading to keep your existing tables (an empty string keeps the old unprefixed tables) or rely on the startup/setup guard, which aborts instead of silently switching — and the guard only matches Zeta's own table family, never other projects' tables in a shared D1 (`SL_*`, `eNotify_*`, `TP_*`, `YL_*`, `TEMP_*`, …).

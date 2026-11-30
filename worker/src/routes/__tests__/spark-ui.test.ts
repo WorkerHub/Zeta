@@ -128,6 +128,7 @@ describe('/spark-ui access control', () => {
 
     const setCookie = res.headers.get('Set-Cookie') ?? ''
     expect(setCookie).toContain('spark_ui_session=')
+    expect(setCookie).toContain('spark_worker_session=')
     expect(setCookie).toContain('HttpOnly')
     expect(setCookie).toContain('Path=/spark-ui')
     expect(setCookie).toContain('SameSite=Lax')
@@ -640,6 +641,16 @@ describe('/spark-ui proxying with signed cookie', () => {
       expect(rewriteSparkUiUrl('/proxy/local-1/jobs/', UI_URL)).toBe('/spark-ui/jobs/')
       expect(rewriteSparkUiUrl('/spark-ui/proxy/local-1?sort=id', UI_URL)).toBe('/spark-ui?sort=id')
     })
+
+    it('rewrites spark:8082 worker log links into the /spark-worker mount', () => {
+      expect(rewriteSparkUiUrl('spark:8082/logPage/?appId=app-1&executorId=0&logType=stdout', UI_URL)).toBe(
+        '/spark-worker/logPage/?appId=app-1&executorId=0&logType=stdout'
+      )
+      expect(rewriteSparkUiUrl('http://spark:8082/logPage/?appId=app-1', UI_URL)).toBe(
+        '/spark-worker/logPage/?appId=app-1'
+      )
+      expect(rewriteSparkUiUrl('//spark:8082/logPage/?appId=app-1', UI_URL)).toBe('/spark-worker/logPage/?appId=app-1')
+    })
   })
 
   describe('rewriteSparkUiLocation', () => {
@@ -757,6 +768,17 @@ describe('/spark-ui proxying with signed cookie', () => {
       expect(rewritten).toContain('src="/spark-ui/static/webui.js"')
       expect(rewritten).toContain('src="/spark-ui/static/spark-logo.svg"')
       expect(rewritten).toContain('href="/spark-ui/stages/"')
+    })
+
+    it('rewrites executor stdout/stderr links that point at spark:8082 to the Worker UI route', () => {
+      const raw = `
+        <a href="spark:8082/logPage/?appId=app-1&executorId=0&logType=stdout">stdout</a>
+        <a href="http://spark:8082/logPage/?appId=app-1&executorId=0&logType=stderr">stderr</a>
+      `
+      const rewritten = rewriteSparkUiHtml(raw, UI_URL)
+      expect(rewritten).toContain('href="/spark-worker/logPage/?appId=app-1&executorId=0&logType=stdout"')
+      expect(rewritten).toContain('href="/spark-worker/logPage/?appId=app-1&executorId=0&logType=stderr"')
+      expect(rewritten).not.toContain('spark:8082')
     })
   })
 

@@ -1,8 +1,14 @@
 import type { Context, MiddlewareHandler } from 'hono'
 import { getCookie } from 'hono/cookie'
 import type { Env, Variables } from '../types'
-import { verifyAccessToken, verifyHistoryServerSessionToken, verifySparkUiSessionToken } from '../lib/auth'
+import {
+  verifyAccessToken,
+  verifyHistoryServerSessionToken,
+  verifySparkUiSessionToken,
+  verifyWorkerUiSessionToken,
+} from '../lib/auth'
 import { KV } from '../lib/kv'
+import { SPARK_WORKER_MOUNT, SPARK_WORKER_SESSION_COOKIE } from '../lib/spark-worker-link'
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>
 
@@ -35,6 +41,27 @@ async function authenticate(c: Ctx) {
     const cookie = getCookie(c, 'spark_history_session')
     if (cookie) {
       const session = await verifyHistoryServerSessionToken(cookie, c.env)
+      if (session) {
+        const invalidatedAt = await c.env.KV.get(KV.sessionInvalidatedAt(session.sub))
+        if (!invalidatedAt || session.iat > parseInt(invalidatedAt, 10)) {
+          return {
+            sub: session.sub,
+            role: session.role,
+            iat: session.iat,
+            exp: session.exp,
+            type: 'access' as const,
+            jti: session.jti,
+          }
+        }
+      }
+    }
+  }
+
+  const isSparkWorker = c.req.path.startsWith(SPARK_WORKER_MOUNT)
+  if (isSparkWorker) {
+    const cookie = getCookie(c, SPARK_WORKER_SESSION_COOKIE)
+    if (cookie) {
+      const session = await verifyWorkerUiSessionToken(cookie, c.env)
       if (session) {
         const invalidatedAt = await c.env.KV.get(KV.sessionInvalidatedAt(session.sub))
         if (!invalidatedAt || session.iat > parseInt(invalidatedAt, 10)) {

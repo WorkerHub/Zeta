@@ -1,4 +1,4 @@
-import type { D1Database, KVNamespace } from '@cloudflare/workers-types'
+import type { D1Database, KVNamespace, R2Bucket } from '@cloudflare/workers-types'
 import { createAccessToken } from '../../lib/auth'
 import type { Env } from '../../types'
 
@@ -98,11 +98,32 @@ export function fakeKV(): KVNamespace {
   } as unknown as KVNamespace
 }
 
+// Minimal in-memory R2 bucket stand-in: `head`/`delete` over a Map. Tests seed or inspect the
+// returned `objects` map; the bucket object satisfies the `SPARK_JARS` binding type.
+export function fakeR2Bucket() {
+  const objects = new Map<string, { size: number }>()
+  const bucket = {
+    head: async (key: string) => {
+      const object = objects.get(key)
+      return object ? { key, size: object.size } : null
+    },
+    delete: async (key: string) => {
+      objects.delete(key)
+    },
+  } as unknown as R2Bucket
+  return { bucket, objects }
+}
+
 export function fakeEnv(overrides: Partial<Env> = {}): Env {
   return {
     DB: fakeD1().db,
     KV: fakeKV(),
     ASSETS: { fetch: async () => new Response('spa') },
+    SPARK_JARS: fakeR2Bucket().bucket,
+    R2_JAR_BUCKET: 'test-jar-bucket',
+    R2_ACCESS_KEY_ID: 'test-access-key',
+    R2_SECRET_ACCESS_KEY: 'test-secret-key',
+    CF_ACCOUNT_ID: 'test-account-id',
     JWT_SECRET: 'test-jwt-secret',
     ENCRYPTION_KEY: 'ab'.repeat(32),
     SETUP_SECRET: 'test-setup-secret',

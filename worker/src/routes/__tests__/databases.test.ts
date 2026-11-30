@@ -199,4 +199,48 @@ describe('GET /api/databases (provider label)', () => {
     expect(byId.get('sp2')?.has_history_server).toBe(false)
     expect(byId.get('d1_1')?.has_history_server).toBe(false)
   })
+
+  it('annotates rows with has_worker_ui: true/false appropriately', async () => {
+    const dummyEnv = fakeEnv()
+    const sparkWithWorker = await sealSecret(
+      dummyEnv,
+      JSON.stringify({
+        url: 'https://spark.dev',
+        platform_token: 'p',
+        app_token: 'a',
+        worker_url: 'https://worker-8082.publish.example.dev',
+        worker_platform_token: 'wt',
+      })
+    )
+    const sparkWithoutWorker = await sealSecret(
+      dummyEnv,
+      JSON.stringify({
+        url: 'https://spark.dev',
+        platform_token: 'p',
+        app_token: 'a',
+      })
+    )
+
+    const sampleRows = [
+      { ...rows[1], id: 'sp1', kind: 'spark', connection_secret: sparkWithWorker },
+      { ...rows[1], id: 'sp2', kind: 'spark', connection_secret: sparkWithoutWorker },
+      { ...rows[1], id: 'd1_1', kind: 'sqlite', connection_secret: null },
+    ]
+
+    const { db } = fakeD1((sql) => {
+      if (sql.includes('FROM d1_databases')) return sampleRows
+      if (sql.startsWith('SELECT database_id, permission')) {
+        return sampleRows.map((r) => ({ database_id: r.id, permission: 'read' }))
+      }
+      return null
+    })
+    const env = fakeEnv({ DB: db, ZETA_APP_DB_ID: APP_DB })
+    const res = await callWorker(env, '/api/databases', { headers: await bearer(env, 'u1') })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as Array<{ id: string; has_worker_ui: boolean }>
+    const byId = new Map(body.map((r) => [r.id, r]))
+    expect(byId.get('sp1')?.has_worker_ui).toBe(true)
+    expect(byId.get('sp2')?.has_worker_ui).toBe(false)
+    expect(byId.get('d1_1')?.has_worker_ui).toBe(false)
+  })
 })

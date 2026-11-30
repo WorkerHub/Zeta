@@ -5,6 +5,7 @@ import type { Env, Variables } from './types'
 import { securityHeaders } from './middleware/security'
 import { resolveAppOrigin } from './lib/app-url'
 import { pruneArchivedLogs } from './lib/log-archive'
+import { pruneExpiredJarUploads } from './lib/jar-uploads'
 import {
   CALLBACK_HEADERS,
   CALLBACK_PATH,
@@ -28,6 +29,8 @@ import admin from './routes/admin'
 import setup from './routes/setup'
 import sparkUi, { sparkUiApi } from './routes/spark-ui'
 import sparkHistory, { sparkHistoryApi } from './routes/spark-history'
+import sparkWorker, { sparkWorkerApi } from './routes/spark-worker'
+import jars from './routes/jars'
 
 const app = new Hono<{ Bindings: Env; Variables: Variables }>()
 
@@ -73,6 +76,8 @@ app.route('/api/admin', admin)
 app.route('/api/setup', setup)
 app.route('/api/spark-ui', sparkUiApi)
 app.route('/api/spark-history', sparkHistoryApi)
+app.route('/api/spark-worker', sparkWorkerApi)
+app.route('/api/jars', jars)
 
 // ── Waker callback (periodic log-archive cleanup, frozen contract v2) ──────────
 
@@ -182,6 +187,7 @@ app.post(CALLBACK_PATH, async (c) => {
 
   try {
     await pruneArchivedLogs(c.env)
+    await pruneExpiredJarUploads(c.env)
     const response = { ok: true }
     await completeWakerExecution(c.env, body.executionId, response)
     return c.json(response)
@@ -206,6 +212,10 @@ app.route('/spark-ui', sparkUi)
 
 app.route('/spark-history', sparkHistory)
 
+// ── Worker UI proxy ──────────────────────────────────────────────────────────
+
+app.route('/spark-worker', sparkWorker)
+
 // ── Serve SPA (Workers Assets fallback) ──────────────────────────────────────
 
 app.all('*', async (c) => {
@@ -219,6 +229,7 @@ app.all('*', async (c) => {
 export async function scheduled(_controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
   if (wakerGateState(env) !== 'unconfigured') return
   await pruneArchivedLogs(env)
+  await pruneExpiredJarUploads(env)
 }
 
 export default {

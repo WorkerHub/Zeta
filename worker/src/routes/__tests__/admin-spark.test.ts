@@ -191,6 +191,34 @@ describe('POST /api/admin/databases (kind=spark)', () => {
     expect(await listRows(e)).toEqual([])
     expect(spark.calls).toEqual([])
   })
+
+  it('stores the Worker UI publish link as a clean address plus a separate platform token', async () => {
+    const e = env()
+    spark.queue.push({ kind: 'ok' })
+    const workerUrl = 'https://worker-8082.publish.example.dev'
+    const workerToken = 'worker-token-secret'
+    const res = await callWorker(
+      e,
+      '/api/admin/databases',
+      postJson(body({ worker_ui_url: `${workerUrl}/worker/?_token=${workerToken}` }), {
+        headers: await adminHeaders(e),
+      })
+    )
+    expect(res.status).toBe(201)
+
+    const row = (await listRows(e))[0]!
+    const sealed = row.connection_secret as string
+    expect(JSON.parse(await openSecret(e, sealed))).toMatchObject({
+      url: URL,
+      platform_token: PLATFORM,
+      app_token: APP,
+      worker_url: `${workerUrl}/worker`,
+      worker_platform_token: workerToken,
+    })
+    // The pasted link with its token never lands verbatim in the stored payload.
+    expect(JSON.stringify(row)).not.toContain(workerToken)
+    expect(JSON.stringify(row)).not.toContain('_token')
+  })
 })
 
 describe('GET /api/admin/databases (kind=spark)', () => {
@@ -631,6 +659,76 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     expect(((await res.json()) as { error: string }).error).toContain(
       'History Server is only available for Spark databases'
     )
+  })
+
+  it('updates Worker UI fields on an existing spark row without re-testing or re-entering connection_url', async () => {
+    const e = env()
+    const id = await seed(e)
+    const workerUrl = 'https://worker-8082.publish.example.dev'
+    const workerToken = 'worker-tok-123'
+    const res = await callWorker(e, `/api/admin/databases/${id}`, {
+      ...postJson({ worker_ui_url: `${workerUrl}/?_token=${workerToken}` }, { headers: await adminHeaders(e) }),
+      method: 'PATCH',
+    })
+    expect(res.status).toBe(200)
+    const json = (await res.json()) as { database: Record<string, unknown> }
+    expect(json.database).toMatchObject({ has_worker_ui: true })
+    expect(spark.calls).toEqual([]) // Did not invoke Spark health check
+
+    const sealed = (await listRows(e))[0]!.connection_secret as string
+    expect(JSON.parse(await openSecret(e, sealed))).toMatchObject({
+      url: URL,
+      platform_token: PLATFORM,
+      app_token: APP,
+      worker_url: workerUrl,
+      worker_platform_token: workerToken,
+    })
+  })
+
+  it('clears Worker UI fields when worker_ui_url is set to empty string', async () => {
+    const e = env()
+    const sealed = await sealSecret(
+      e,
+      JSON.stringify({
+        url: URL,
+        platform_token: PLATFORM,
+        app_token: APP,
+        worker_url: 'https://worker-8082.publish.example.dev',
+        worker_platform_token: 'tok',
+      })
+    )
+    await e.DB.prepare(
+      `INSERT INTO d1_databases (id, name, binding_name, cf_database_id, kind, connection_secret, is_active, created_at)
+       VALUES ('sp4', 'spark4', 'spark:sp4', NULL, 'spark', ?1, 1, 0)`
+    )
+      .bind(sealed)
+      .run()
+
+    const res = await callWorker(e, '/api/admin/databases/sp4', {
+      ...postJson({ worker_ui_url: '' }, { headers: await adminHeaders(e) }),
+      method: 'PATCH',
+    })
+    expect(res.status).toBe(200)
+    const json = (await res.json()) as { database: Record<string, unknown> }
+    expect(json.database).toMatchObject({ has_worker_ui: false })
+
+    const unsealed = JSON.parse(await openSecret(e, (await listRows(e))[0]!.connection_secret as string))
+    expect(unsealed.worker_url).toBeUndefined()
+    expect(unsealed.worker_platform_token).toBeUndefined()
+  })
+
+  it('rejects Worker UI fields on PATCH for non-spark targets with 400', async () => {
+    const e = env()
+    await e.DB.prepare(
+      `INSERT INTO d1_databases (id, name, binding_name, cf_database_id, kind, connection_secret, is_active, created_at)
+       VALUES ('pg3', 'pg-test', 'pg:pg3', NULL, 'postgres', NULL, 1, 0)`
+    ).run()
+    const res = await callWorker(e, '/api/admin/databases/pg3', {
+      ...postJson({ worker_ui_url: 'https://worker.example.dev?_token=tok' }, { headers: await adminHeaders(e) }),
+      method: 'PATCH',
+    })
+    expect(res.status).toBe(400)
+    expect(((await res.json()) as { error: string }).error).toContain('Worker UI is only available for Spark databases')
   })
 })
 
