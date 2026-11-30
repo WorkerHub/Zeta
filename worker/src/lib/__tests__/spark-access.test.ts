@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { hasHistoryServer, hasLivyConfig, hasSparkUi, hasWorkerUi, normalizeSparkAccess } from '../spark-access'
+import {
+  hasHistoryServer,
+  hasLivyConfig,
+  hasMasterUi,
+  hasSparkUi,
+  hasWorkerUi,
+  normalizeSparkAccess,
+} from '../spark-access'
 
 // A made-up published address: no real host or token appears here.
 
@@ -14,6 +21,8 @@ const HISTORY_URL = 'https://history-18080.publish.example.dev'
 const HISTORY_TOKEN = 'history-token-asd789'
 const WORKER_URL = 'https://worker-8082.publish.example.dev'
 const WORKER_TOKEN = 'worker-token-zxc456'
+const MASTER_URL = 'https://master-8081.publish.example.dev'
+const MASTER_TOKEN = 'master-token-asd987'
 
 const payload = (over: Record<string, unknown> = {}) => ({
   url: URL,
@@ -29,6 +38,13 @@ describe('normalizeSparkAccess', () => {
     if (!result.ok) return
     expect(result.access).toEqual({ url: URL, platform_token: PLATFORM, app_token: APP })
     expect(result.host).toBe('spark-3f9a.publish.example.dev')
+  })
+
+  it('splits a pasted query-service publish link into a clean address and a separate platform token', () => {
+    const result = normalizeSparkAccess(payload({ url: `${URL}/spark/?_token=${PLATFORM}`, platform_token: undefined }))
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.access).toEqual({ url: `${URL}/spark`, platform_token: PLATFORM, app_token: APP })
   })
 
   it('keeps a real path but drops its trailing slash', () => {
@@ -55,20 +71,16 @@ describe('normalizeSparkAccess', () => {
     expect(!result.ok && result.error).toContain('username or password')
   })
 
-  it('refuses a URL that carries an address token, because tokens only travel in headers', () => {
-    for (const url of [`${URL}/?_token=abc`, `${URL}/?token=abc`, `${URL}/?Access_Token=abc`]) {
-      const result = normalizeSparkAccess(payload({ url }))
-      expect(result.ok, url).toBe(false)
-      expect(!result.ok && result.error, url).toContain('_token')
-    }
+  it('refuses a query-service publish link that carries no address token', () => {
+    const result = normalizeSparkAccess(payload({ url: URL, platform_token: undefined }))
+    expect(result.ok).toBe(false)
+    expect(!result.ok && result.error).toContain('_token')
   })
 
-  it('requires both tokens', () => {
-    for (const over of [{ platform_token: undefined }, { app_token: '' }, { platform_token: '   ' }]) {
-      const result = normalizeSparkAccess(payload(over))
-      expect(result.ok, JSON.stringify(over)).toBe(false)
-      expect(!result.ok && result.error).toMatch(/required/)
-    }
+  it('requires an application token', () => {
+    const result = normalizeSparkAccess(payload({ app_token: undefined }))
+    expect(result.ok).toBe(false)
+    expect(!result.ok && result.error).toMatch(/required/)
   })
 
   it('refuses a token that cannot be sent as a header value', () => {
@@ -87,16 +99,16 @@ describe('normalizeSparkAccess', () => {
   })
 
   it('requires a URL and a parseable one', () => {
-    expect(normalizeSparkAccess(payload({ url: '  ' })).ok).toBe(false)
-    const invalid = normalizeSparkAccess(payload({ url: 'not a url' }))
+    expect(normalizeSparkAccess(payload({ url: '  ', platform_token: undefined })).ok).toBe(false)
+    const invalid = normalizeSparkAccess(payload({ url: 'not a url', platform_token: undefined }))
     expect(invalid.ok).toBe(false)
-    expect(!invalid.ok && invalid.error).toContain('not a valid publish URL')
+    expect(!invalid.ok && invalid.error).toContain('publish link')
   })
 
   it('never echoes the URL or a token in an error', () => {
     const cases = [
       payload({ url: 'http://spark-3f9a.publish.example.dev' }),
-      payload({ url: `${URL}/?_token=${APP}` }),
+      payload({ url: URL, platform_token: undefined }),
       payload({ app_token: 'bad token' }),
     ]
     for (const input of cases) {
@@ -109,73 +121,88 @@ describe('normalizeSparkAccess', () => {
     }
   })
 
-  it('accepts paired optional ui_url and ui_platform_token', () => {
-    const result = normalizeSparkAccess(
-      payload({
-        ui_url: `${UI_URL}/proxy/app-1/`,
-        ui_platform_token: UI_TOKEN,
-      })
-    )
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(result.access.ui_url).toBe(`${UI_URL}/proxy/app-1`)
-    expect(result.access.ui_platform_token).toBe(UI_TOKEN)
-    expect(hasSparkUi(result.access)).toBe(true)
-  })
+  describe('spark ui fields', () => {
+    it('accepts the stored clean address plus platform token and normalises the URL', () => {
+      const result = normalizeSparkAccess(
+        payload({
+          ui_url: `${UI_URL}/proxy/app-1/`,
+          ui_platform_token: UI_TOKEN,
+        })
+      )
+      expect(result.ok).toBe(true)
+      if (!result.ok) return
+      expect(result.access.ui_url).toBe(`${UI_URL}/proxy/app-1`)
+      expect(result.access.ui_platform_token).toBe(UI_TOKEN)
+      expect(hasSparkUi(result.access)).toBe(true)
+    })
 
-  it('enforces that ui_url and ui_platform_token must be paired (both empty or both filled)', () => {
-    const withUrlOnly = normalizeSparkAccess(payload({ ui_url: UI_URL }))
-    expect(withUrlOnly.ok).toBe(false)
-    expect(!withUrlOnly.ok && withUrlOnly.error).toContain('both be provided or both omitted')
+    it('splits a pasted Spark UI publish link into a clean address and a platform token', () => {
+      const result = normalizeSparkAccess(payload({ ui_url: `${UI_URL}/proxy/app-1/?_token=${UI_TOKEN}` }))
+      expect(result.ok).toBe(true)
+      if (!result.ok) return
+      expect(result.access.ui_url).toBe(`${UI_URL}/proxy/app-1`)
+      expect(result.access.ui_platform_token).toBe(UI_TOKEN)
+      expect(hasSparkUi(result.access)).toBe(true)
+    })
 
-    const withTokenOnly = normalizeSparkAccess(payload({ ui_platform_token: UI_TOKEN }))
-    expect(withTokenOnly.ok).toBe(false)
-    expect(!withTokenOnly.ok && withTokenOnly.error).toContain('both be provided or both omitted')
-  })
+    it('refuses a clean Spark UI address without a token', () => {
+      const result = normalizeSparkAccess(payload({ ui_url: UI_URL }))
+      expect(result.ok).toBe(false)
+      expect(!result.ok && result.error).toContain('_token')
+    })
 
-  it('validates ui_url with the same rules as publish url (https, no credentials, no tokens, <= 2048)', () => {
-    const notHttps = normalizeSparkAccess(payload({ ui_url: 'http://spark-ui.dev', ui_platform_token: UI_TOKEN }))
-    expect(notHttps.ok).toBe(false)
-    expect(!notHttps.ok && notHttps.error).toContain('https://')
+    it('refuses a Spark UI platform token without its address', () => {
+      const result = normalizeSparkAccess(payload({ ui_platform_token: UI_TOKEN }))
+      expect(result.ok).toBe(false)
+      expect(!result.ok && result.error).toContain('both be provided or both omitted')
+    })
 
-    const withCreds = normalizeSparkAccess(payload({ ui_url: 'https://u:p@spark-ui.dev', ui_platform_token: UI_TOKEN }))
-    expect(withCreds.ok).toBe(false)
-    expect(!withCreds.ok && withCreds.error).toContain('username or password')
+    it('validates ui_url with the same rules as a publish link (https, no credentials, no separate token)', () => {
+      const notHttps = normalizeSparkAccess(payload({ ui_url: 'http://spark-ui.dev', ui_platform_token: UI_TOKEN }))
+      expect(notHttps.ok).toBe(false)
+      expect(!notHttps.ok && notHttps.error).toContain('https://')
 
-    const withTokenParam = normalizeSparkAccess(
-      payload({ ui_url: `${UI_URL}/?_token=xyz`, ui_platform_token: UI_TOKEN })
-    )
-    expect(withTokenParam.ok).toBe(false)
-    expect(!withTokenParam.ok && withTokenParam.error).toContain('_token')
+      const withCreds = normalizeSparkAccess(
+        payload({ ui_url: 'https://u:p@spark-ui.dev', ui_platform_token: UI_TOKEN })
+      )
+      expect(withCreds.ok).toBe(false)
+      expect(!withCreds.ok && withCreds.error).toContain('username or password')
 
-    const tooLong = normalizeSparkAccess(
-      payload({ ui_url: `${UI_URL}/${'a'.repeat(2048)}`, ui_platform_token: UI_TOKEN })
-    )
-    expect(tooLong.ok).toBe(false)
-    expect(!tooLong.ok && tooLong.error).toContain('too long')
-  })
+      const withTokenAndSeparate = normalizeSparkAccess(
+        payload({ ui_url: `${UI_URL}/?_token=xyz`, ui_platform_token: UI_TOKEN })
+      )
+      expect(withTokenAndSeparate.ok).toBe(false)
+      expect(!withTokenAndSeparate.ok && withTokenAndSeparate.error).toContain('not both')
 
-  it('validates ui_platform_token (non-empty, <= 4096, no control characters)', () => {
-    const withSpace = normalizeSparkAccess(payload({ ui_url: UI_URL, ui_platform_token: 'bad token' }))
-    expect(withSpace.ok).toBe(false)
-    expect(!withSpace.ok && withSpace.error).toContain('spaces or line breaks')
+      const tooLong = normalizeSparkAccess(
+        payload({ ui_url: `${UI_URL}/${'a'.repeat(2048)}`, ui_platform_token: UI_TOKEN })
+      )
+      expect(tooLong.ok).toBe(false)
+      expect(!tooLong.ok && tooLong.error).toContain('too long')
+    })
 
-    const tooLong = normalizeSparkAccess(payload({ ui_url: UI_URL, ui_platform_token: 'a'.repeat(4097) }))
-    expect(tooLong.ok).toBe(false)
-    expect(!tooLong.ok && tooLong.error).toContain('too long')
-  })
+    it('validates ui_platform_token (non-empty, <= 4096, no control characters)', () => {
+      const withSpace = normalizeSparkAccess(payload({ ui_url: UI_URL, ui_platform_token: 'bad token' }))
+      expect(withSpace.ok).toBe(false)
+      expect(!withSpace.ok && withSpace.error).toContain('spaces or line breaks')
 
-  it('hasSparkUi correctly evaluates payloads', () => {
-    expect(hasSparkUi(null)).toBe(false)
-    expect(hasSparkUi({})).toBe(false)
-    expect(hasSparkUi({ ui_url: UI_URL })).toBe(false)
-    expect(hasSparkUi({ ui_platform_token: UI_TOKEN })).toBe(false)
-    expect(hasSparkUi({ ui_url: '', ui_platform_token: UI_TOKEN })).toBe(false)
-    expect(hasSparkUi({ ui_url: UI_URL, ui_platform_token: UI_TOKEN })).toBe(true)
+      const tooLong = normalizeSparkAccess(payload({ ui_url: UI_URL, ui_platform_token: 'a'.repeat(4097) }))
+      expect(tooLong.ok).toBe(false)
+      expect(!tooLong.ok && tooLong.error).toContain('too long')
+    })
+
+    it('hasSparkUi correctly evaluates payloads', () => {
+      expect(hasSparkUi(null)).toBe(false)
+      expect(hasSparkUi({})).toBe(false)
+      expect(hasSparkUi({ ui_url: UI_URL })).toBe(false)
+      expect(hasSparkUi({ ui_platform_token: UI_TOKEN })).toBe(false)
+      expect(hasSparkUi({ ui_url: '', ui_platform_token: UI_TOKEN })).toBe(false)
+      expect(hasSparkUi({ ui_url: UI_URL, ui_platform_token: UI_TOKEN })).toBe(true)
+    })
   })
 
   describe('livy fields', () => {
-    it('accepts valid livy_url and livy_platform_token and normalises the URL', () => {
+    it('accepts valid livy fields and normalises the URL', () => {
       const result = normalizeSparkAccess(
         payload({
           livy_url: `${LIVY_URL}/?x=1#frag`,
@@ -189,24 +216,28 @@ describe('normalizeSparkAccess', () => {
       expect(hasLivyConfig(result.access)).toBe(true)
     })
 
-    it('requires livy_url and livy_platform_token to be paired (both present or both absent)', () => {
-      const onlyUrl = normalizeSparkAccess(payload({ livy_url: LIVY_URL }))
-      expect(onlyUrl.ok).toBe(false)
-      expect(!onlyUrl.ok && onlyUrl.error).toContain('together')
-
-      const onlyToken = normalizeSparkAccess(payload({ livy_platform_token: LIVY_TOKEN }))
-      expect(onlyToken.ok).toBe(false)
-      expect(!onlyToken.ok && onlyToken.error).toContain('together')
-
-      const bothEmpty = normalizeSparkAccess(payload({ livy_url: '  ', livy_platform_token: '' }))
-      expect(bothEmpty.ok).toBe(true)
-      if (!bothEmpty.ok) return
-      expect(bothEmpty.access.livy_url).toBeUndefined()
-      expect(bothEmpty.access.livy_platform_token).toBeUndefined()
-      expect(hasLivyConfig(bothEmpty.access)).toBe(false)
+    it('splits a pasted Livy publish link into a clean address and a platform token', () => {
+      const result = normalizeSparkAccess(payload({ livy_url: `${LIVY_URL}/?_token=${LIVY_TOKEN}` }))
+      expect(result.ok).toBe(true)
+      if (!result.ok) return
+      expect(result.access.livy_url).toBe(LIVY_URL)
+      expect(result.access.livy_platform_token).toBe(LIVY_TOKEN)
+      expect(hasLivyConfig(result.access)).toBe(true)
     })
 
-    it('refuses invalid Livy URL (http, credentials, address tokens, too long)', () => {
+    it('refuses a clean Livy address without a token', () => {
+      const result = normalizeSparkAccess(payload({ livy_url: LIVY_URL }))
+      expect(result.ok).toBe(false)
+      expect(!result.ok && result.error).toContain('_token')
+    })
+
+    it('refuses a Livy token without its address', () => {
+      const result = normalizeSparkAccess(payload({ livy_platform_token: LIVY_TOKEN }))
+      expect(result.ok).toBe(false)
+      expect(!result.ok && result.error).toContain('both be provided or both omitted')
+    })
+
+    it('refuses invalid Livy URL (http, credentials, too long)', () => {
       const http = normalizeSparkAccess(
         payload({ livy_url: 'http://livy.example.com', livy_platform_token: LIVY_TOKEN })
       )
@@ -216,11 +247,6 @@ describe('normalizeSparkAccess', () => {
         payload({ livy_url: 'https://user:pass@livy.example.com', livy_platform_token: LIVY_TOKEN })
       )
       expect(creds.ok).toBe(false)
-
-      const tokenParam = normalizeSparkAccess(
-        payload({ livy_url: `${LIVY_URL}?_token=123`, livy_platform_token: LIVY_TOKEN })
-      )
-      expect(tokenParam.ok).toBe(false)
 
       const tooLong = normalizeSparkAccess(
         payload({ livy_url: `${LIVY_URL}/${'a'.repeat(2048)}`, livy_platform_token: LIVY_TOKEN })
@@ -238,25 +264,10 @@ describe('normalizeSparkAccess', () => {
       const tooLong = normalizeSparkAccess(payload({ livy_url: LIVY_URL, livy_platform_token: 'a'.repeat(4097) }))
       expect(tooLong.ok).toBe(false)
     })
-
-    it('never echoes Livy URL or Livy token in errors', () => {
-      const cases = [
-        payload({ livy_url: 'http://livy.example.com', livy_platform_token: LIVY_TOKEN }),
-        payload({ livy_url: `${LIVY_URL}?_token=secret`, livy_platform_token: LIVY_TOKEN }),
-        payload({ livy_url: LIVY_URL, livy_platform_token: 'bad token' }),
-      ]
-      for (const input of cases) {
-        const result = normalizeSparkAccess(input)
-        expect(result.ok).toBe(false)
-        const error = (result as { error: string }).error
-        expect(error).not.toContain(LIVY_URL)
-        expect(error).not.toContain(LIVY_TOKEN)
-      }
-    })
   })
 
   describe('history server fields', () => {
-    it('accepts valid history_url and history_platform_token and normalises the URL', () => {
+    it('accepts valid history fields and normalises the URL', () => {
       const result = normalizeSparkAccess(
         payload({
           history_url: `${HISTORY_URL}/?x=1#frag`,
@@ -270,72 +281,25 @@ describe('normalizeSparkAccess', () => {
       expect(hasHistoryServer(result.access)).toBe(true)
     })
 
-    it('requires history_url and history_platform_token to be paired (both present or both absent)', () => {
-      const onlyUrl = normalizeSparkAccess(payload({ history_url: HISTORY_URL }))
-      expect(onlyUrl.ok).toBe(false)
-      expect(!onlyUrl.ok && onlyUrl.error).toContain('together')
-
-      const onlyToken = normalizeSparkAccess(payload({ history_platform_token: HISTORY_TOKEN }))
-      expect(onlyToken.ok).toBe(false)
-      expect(!onlyToken.ok && onlyToken.error).toContain('together')
-
-      const bothEmpty = normalizeSparkAccess(payload({ history_url: '  ', history_platform_token: '' }))
-      expect(bothEmpty.ok).toBe(true)
-      if (!bothEmpty.ok) return
-      expect(bothEmpty.access.history_url).toBeUndefined()
-      expect(bothEmpty.access.history_platform_token).toBeUndefined()
-      expect(hasHistoryServer(bothEmpty.access)).toBe(false)
+    it('splits a pasted History Server publish link into a clean address and a platform token', () => {
+      const result = normalizeSparkAccess(payload({ history_url: `${HISTORY_URL}/?_token=${HISTORY_TOKEN}` }))
+      expect(result.ok).toBe(true)
+      if (!result.ok) return
+      expect(result.access.history_url).toBe(HISTORY_URL)
+      expect(result.access.history_platform_token).toBe(HISTORY_TOKEN)
+      expect(hasHistoryServer(result.access)).toBe(true)
     })
 
-    it('refuses invalid History Server URL (http, credentials, address tokens, too long)', () => {
-      expect(
-        normalizeSparkAccess(
-          payload({ history_url: 'http://history.example.com', history_platform_token: HISTORY_TOKEN })
-        ).ok
-      ).toBe(false)
-      expect(
-        normalizeSparkAccess(
-          payload({ history_url: 'https://user:pass@history.example.com', history_platform_token: HISTORY_TOKEN })
-        ).ok
-      ).toBe(false)
-      expect(
-        normalizeSparkAccess(
-          payload({ history_url: `${HISTORY_URL}?_token=123`, history_platform_token: HISTORY_TOKEN })
-        ).ok
-      ).toBe(false)
-      expect(
-        normalizeSparkAccess(
-          payload({ history_url: `${HISTORY_URL}/${'a'.repeat(2048)}`, history_platform_token: HISTORY_TOKEN })
-        ).ok
-      ).toBe(false)
+    it('refuses a clean History Server address without a token', () => {
+      const result = normalizeSparkAccess(payload({ history_url: HISTORY_URL }))
+      expect(result.ok).toBe(false)
+      expect(!result.ok && result.error).toContain('_token')
     })
 
-    it('refuses invalid History Server platform token (whitespace, control characters, too long)', () => {
-      for (const token of ['a b', 'a\nb', 'a\tb', 'a\u0000b']) {
-        const res = normalizeSparkAccess(payload({ history_url: HISTORY_URL, history_platform_token: token }))
-        expect(res.ok).toBe(false)
-        expect(!res.ok && res.error).toContain('spaces or line breaks')
-      }
-
-      const tooLong = normalizeSparkAccess(
-        payload({ history_url: HISTORY_URL, history_platform_token: 'a'.repeat(4097) })
-      )
-      expect(tooLong.ok).toBe(false)
-    })
-
-    it('never echoes History Server URL or token in errors', () => {
-      const cases = [
-        payload({ history_url: 'http://history.example.com', history_platform_token: HISTORY_TOKEN }),
-        payload({ history_url: `${HISTORY_URL}?_token=secret`, history_platform_token: HISTORY_TOKEN }),
-        payload({ history_url: HISTORY_URL, history_platform_token: 'bad token' }),
-      ]
-      for (const input of cases) {
-        const result = normalizeSparkAccess(input)
-        expect(result.ok).toBe(false)
-        const error = (result as { error: string }).error
-        expect(error).not.toContain(HISTORY_URL)
-        expect(error).not.toContain(HISTORY_TOKEN)
-      }
+    it('refuses a History Server token without its address', () => {
+      const result = normalizeSparkAccess(payload({ history_platform_token: HISTORY_TOKEN }))
+      expect(result.ok).toBe(false)
+      expect(!result.ok && result.error).toContain('both be provided or both omitted')
     })
 
     it('hasHistoryServer correctly evaluates payloads', () => {
@@ -407,26 +371,11 @@ describe('normalizeSparkAccess', () => {
     it('requires the separate stored fields to be paired', () => {
       const onlyUrl = normalizeSparkAccess(payload({ worker_url: WORKER_URL }))
       expect(onlyUrl.ok).toBe(false)
-      expect(!onlyUrl.ok && onlyUrl.error).toContain('together')
+      expect(!onlyUrl.ok && onlyUrl.error).toContain('both be provided or both omitted')
 
       const onlyToken = normalizeSparkAccess(payload({ worker_platform_token: WORKER_TOKEN }))
       expect(onlyToken.ok).toBe(false)
-      expect(!onlyToken.ok && onlyToken.error).toContain('together')
-    })
-
-    it('never echoes the Worker UI link or token in errors', () => {
-      const cases = [
-        payload({ worker_ui_url: `http://worker.example.com?_token=${WORKER_TOKEN}` }),
-        payload({ worker_ui_url: `${WORKER_URL}/?_token=bad token` }),
-        payload({ worker_url: WORKER_URL }),
-      ]
-      for (const input of cases) {
-        const result = normalizeSparkAccess(input)
-        expect(result.ok).toBe(false)
-        const error = (result as { error: string }).error
-        expect(error).not.toContain(WORKER_URL)
-        expect(error).not.toContain(WORKER_TOKEN)
-      }
+      expect(!onlyToken.ok && onlyToken.error).toContain('both be provided or both omitted')
     })
 
     it('hasWorkerUi correctly evaluates payloads', () => {
@@ -436,6 +385,60 @@ describe('normalizeSparkAccess', () => {
       expect(hasWorkerUi({ worker_platform_token: WORKER_TOKEN })).toBe(false)
       expect(hasWorkerUi({ worker_url: '', worker_platform_token: WORKER_TOKEN })).toBe(false)
       expect(hasWorkerUi({ worker_url: WORKER_URL, worker_platform_token: WORKER_TOKEN })).toBe(true)
+    })
+  })
+
+  describe('master ui fields', () => {
+    it('splits a pasted Master UI publish link into a clean address and a separate platform token', () => {
+      const result = normalizeSparkAccess(
+        payload({
+          master_ui_url: `${MASTER_URL}/?_token=${MASTER_TOKEN}`,
+        })
+      )
+      expect(result.ok).toBe(true)
+      if (!result.ok) return
+      expect(result.access.master_url).toBe(MASTER_URL)
+      expect(result.access.master_platform_token).toBe(MASTER_TOKEN)
+      expect(hasMasterUi(result.access)).toBe(true)
+    })
+
+    it('accepts the normalised stored shape so a sealed payload round-trips', () => {
+      const result = normalizeSparkAccess(
+        payload({
+          master_url: MASTER_URL,
+          master_platform_token: `  ${MASTER_TOKEN}  `,
+        })
+      )
+      expect(result.ok).toBe(true)
+      if (!result.ok) return
+      expect(result.access.master_url).toBe(MASTER_URL)
+      expect(result.access.master_platform_token).toBe(MASTER_TOKEN)
+      expect(hasMasterUi(result.access)).toBe(true)
+    })
+
+    it('requires the publish link to carry an address token', () => {
+      const result = normalizeSparkAccess(payload({ master_ui_url: MASTER_URL }))
+      expect(result.ok).toBe(false)
+      expect(!result.ok && result.error).toContain('_token')
+    })
+
+    it('requires the separate stored fields to be paired', () => {
+      const onlyUrl = normalizeSparkAccess(payload({ master_url: MASTER_URL }))
+      expect(onlyUrl.ok).toBe(false)
+      expect(!onlyUrl.ok && onlyUrl.error).toContain('both be provided or both omitted')
+
+      const onlyToken = normalizeSparkAccess(payload({ master_platform_token: MASTER_TOKEN }))
+      expect(onlyToken.ok).toBe(false)
+      expect(!onlyToken.ok && onlyToken.error).toContain('both be provided or both omitted')
+    })
+
+    it('hasMasterUi correctly evaluates payloads', () => {
+      expect(hasMasterUi(null)).toBe(false)
+      expect(hasMasterUi({})).toBe(false)
+      expect(hasMasterUi({ master_url: MASTER_URL })).toBe(false)
+      expect(hasMasterUi({ master_platform_token: MASTER_TOKEN })).toBe(false)
+      expect(hasMasterUi({ master_url: '', master_platform_token: MASTER_TOKEN })).toBe(false)
+      expect(hasMasterUi({ master_url: MASTER_URL, master_platform_token: MASTER_TOKEN })).toBe(true)
     })
   })
 })

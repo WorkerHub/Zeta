@@ -487,6 +487,11 @@ describe('rewriteHistoryUrl', () => {
       '/spark-worker/logPage/?appId=app-1'
     )
   })
+
+  it('rewrites spark:8081 master links into the /spark-master mount', () => {
+    expect(rewriteHistoryUrl('spark:8081/', HISTORY_URL)).toBe('/spark-master/')
+    expect(rewriteHistoryUrl('http://spark:8081/app/', HISTORY_URL)).toBe('/spark-master/app/')
+  })
 })
 
 describe('rewriteHistoryLocation', () => {

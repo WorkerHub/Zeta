@@ -6,9 +6,9 @@ import type { Env } from '../../types'
 import { bearer, callWorker, fakeEnv, postJson } from './fakes'
 import { sqliteD1 } from './sqlite-d1'
 
-// Registering SparkSQL targets in the admin panel: both tokens are proven against the published port
-// before anything is stored, the sealed payload carries all three fields, and no token ever comes
-// back out.
+// Registering SparkSQL targets in the admin panel: the query service is proven against the published
+// port before anything is stored, the sealed payload carries the split address and tokens, and no
+// token ever comes back out.
 
 const spark = vi.hoisted(() => ({
   queue: [] as Array<{ kind: 'ok' | 'fail'; version?: string; message?: string; code?: string; errorKind?: string }>,
@@ -42,8 +42,7 @@ const APP = '{{SECRET_8x2jkw2z}}'
 
 const body = (over: Record<string, unknown> = {}) => ({
   kind: 'spark',
-  connection_url: URL,
-  platform_token: PLATFORM,
+  connection_url: `${URL}/?_token=${PLATFORM}`,
   app_token: APP,
   ...over,
 })
@@ -90,14 +89,13 @@ describe('POST /api/admin/databases/test-connection (kind=spark)', () => {
     ])
   })
 
-  it('requires both tokens and an https address, without calling the executor', async () => {
+  it('requires the app token, an https publish link carrying the platform token, without calling the executor', async () => {
     const e = env()
     for (const over of [
-      { platform_token: '' },
       { app_token: undefined },
-      { connection_url: 'http://spark-3f9a.publish.example.dev' },
-      { connection_url: `https://user:pw@${HOST}` },
-      { connection_url: `${URL}/?_token=${APP}` },
+      { connection_url: 'http://spark-3f9a.publish.example.dev/?_token=abc' },
+      { connection_url: `https://user:pw@${HOST}?_token=abc` },
+      { connection_url: URL },
     ]) {
       const res = await callWorker(
         e,
@@ -180,12 +178,12 @@ describe('POST /api/admin/databases (kind=spark)', () => {
     expect(await listRows(e)).toEqual([])
   })
 
-  it('does not store a target that carries its token in the URL', async () => {
+  it('does not store a target whose publish link carries no token', async () => {
     const e = env()
     const res = await callWorker(
       e,
       '/api/admin/databases',
-      postJson(body({ connection_url: `${URL}/?token=${APP}` }), { headers: await adminHeaders(e) })
+      postJson(body({ connection_url: URL }), { headers: await adminHeaders(e) })
     )
     expect(res.status).toBe(400)
     expect(await listRows(e)).toEqual([])
@@ -219,6 +217,33 @@ describe('POST /api/admin/databases (kind=spark)', () => {
     expect(JSON.stringify(row)).not.toContain(workerToken)
     expect(JSON.stringify(row)).not.toContain('_token')
   })
+
+  it('stores the Master UI publish link as a clean address plus a separate platform token', async () => {
+    const e = env()
+    spark.queue.push({ kind: 'ok' })
+    const masterUrl = 'https://master-8081.publish.example.dev'
+    const masterToken = 'master-token-secret'
+    const res = await callWorker(
+      e,
+      '/api/admin/databases',
+      postJson(body({ master_ui_url: `${masterUrl}/?_token=${masterToken}` }), {
+        headers: await adminHeaders(e),
+      })
+    )
+    expect(res.status).toBe(201)
+
+    const row = (await listRows(e))[0]!
+    const sealed = row.connection_secret as string
+    expect(JSON.parse(await openSecret(e, sealed))).toMatchObject({
+      url: URL,
+      platform_token: PLATFORM,
+      app_token: APP,
+      master_url: masterUrl,
+      master_platform_token: masterToken,
+    })
+    expect(JSON.stringify(row)).not.toContain(masterToken)
+    expect(JSON.stringify(row)).not.toContain('_token')
+  })
 })
 
 describe('GET /api/admin/databases (kind=spark)', () => {
@@ -244,7 +269,7 @@ describe('GET /api/admin/databases (kind=spark)', () => {
     })
   })
 
-  it('reports has_spark_ui: true when registered with ui_url and ui_platform_token, without echoing them', async () => {
+  it('reports has_spark_ui: true when registered with a Spark UI publish link, without echoing it', async () => {
     const e = env()
     spark.queue.push({ kind: 'ok' })
     const uiUrl = 'https://spark-ui-4040.publish.example.dev'
@@ -252,7 +277,7 @@ describe('GET /api/admin/databases (kind=spark)', () => {
     const createRes = await callWorker(
       e,
       '/api/admin/databases',
-      postJson(body({ ui_url: uiUrl, ui_platform_token: uiToken }), { headers: await adminHeaders(e) })
+      postJson(body({ ui_url: `${uiUrl}/?_token=${uiToken}` }), { headers: await adminHeaders(e) })
     )
     expect(createRes.status).toBe(201)
 
@@ -265,7 +290,7 @@ describe('GET /api/admin/databases (kind=spark)', () => {
     expect(json.results[0]).toMatchObject({ kind: 'spark', has_connection: true, has_spark_ui: true })
   })
 
-  it('reports has_livy: true when livy fields are configured, and never returns them in clear', async () => {
+  it('reports has_livy: true when a Livy publish link is configured, and never returns it in clear', async () => {
     const e = env()
     spark.queue.push({ kind: 'ok' })
     const livyUrl = 'https://livy-dev.example.com'
@@ -273,7 +298,7 @@ describe('GET /api/admin/databases (kind=spark)', () => {
     await callWorker(
       e,
       '/api/admin/databases',
-      postJson(body({ livy_url: livyUrl, livy_platform_token: livyToken }), { headers: await adminHeaders(e) })
+      postJson(body({ livy_url: `${livyUrl}/?_token=${livyToken}` }), { headers: await adminHeaders(e) })
     )
 
     const adminRes = await callWorker(e, '/api/admin/databases', { headers: await adminHeaders(e) })
@@ -299,7 +324,7 @@ describe('GET /api/admin/databases (kind=spark)', () => {
     expect(JSON.stringify(memberJson)).not.toContain(livyUrl)
   })
 
-  it('reports has_history_server: true when History Server fields are configured, without echoing them', async () => {
+  it('reports has_history_server: true when a History Server publish link is configured, without echoing it', async () => {
     const e = env()
     spark.queue.push({ kind: 'ok' })
     const historyUrl = 'https://history-18080.publish.example.dev'
@@ -307,7 +332,7 @@ describe('GET /api/admin/databases (kind=spark)', () => {
     await callWorker(
       e,
       '/api/admin/databases',
-      postJson(body({ history_url: historyUrl, history_platform_token: historyToken }), {
+      postJson(body({ history_url: `${historyUrl}/?_token=${historyToken}` }), {
         headers: await adminHeaders(e),
       })
     )
@@ -322,6 +347,32 @@ describe('GET /api/admin/databases (kind=spark)', () => {
       kind: 'spark',
       has_connection: true,
       has_history_server: true,
+    })
+  })
+
+  it('reports has_master_ui: true when a Master UI publish link is configured, without echoing it', async () => {
+    const e = env()
+    spark.queue.push({ kind: 'ok' })
+    const masterUrl = 'https://master-8081.publish.example.dev'
+    const masterToken = 'master-server-token-secret'
+    await callWorker(
+      e,
+      '/api/admin/databases',
+      postJson(body({ master_ui_url: `${masterUrl}/?_token=${masterToken}` }), {
+        headers: await adminHeaders(e),
+      })
+    )
+
+    const res = await callWorker(e, '/api/admin/databases', { headers: await adminHeaders(e) })
+    expect(res.status).toBe(200)
+    const text = await res.text()
+    expect(text).not.toContain(masterUrl)
+    expect(text).not.toContain(masterToken)
+    const json = JSON.parse(text) as { results: Array<Record<string, unknown>> }
+    expect(json.results[0]).toMatchObject({
+      kind: 'spark',
+      has_connection: true,
+      has_master_ui: true,
     })
   })
 })
@@ -344,7 +395,7 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     spark.queue.push({ kind: 'ok' })
     const res = await callWorker(e, `/api/admin/databases/${id}`, {
       ...postJson(
-        { connection_url: `https://${HOST}/spark/`, platform_token: 'new-platform', app_token: 'new-app' },
+        { connection_url: `https://${HOST}/spark/?_token=new-platform`, app_token: 'new-app' },
         { headers: await adminHeaders(e) }
       ),
       method: 'PATCH',
@@ -399,30 +450,30 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     expect(((await res.json()) as { error: string }).error).toContain('A SparkSQL database')
   })
 
-  it('allows updating Spark UI fields via PATCH on a spark row and reflects in has_spark_ui', async () => {
+  it('allows updating the Spark UI publish link via PATCH on a spark row and reflects in has_spark_ui', async () => {
     const e = env()
     const id = await seed(e)
     const uiUrl = 'https://spark-ui-4040.publish.example.dev'
     const uiToken = 'spark-ui-token-secret'
 
-    // Add Spark UI fields
+    // Add the Spark UI publish link
     const patchRes = await callWorker(e, `/api/admin/databases/${id}`, {
-      ...postJson({ ui_url: uiUrl, ui_platform_token: uiToken }, { headers: await adminHeaders(e) }),
+      ...postJson({ ui_url: `${uiUrl}/?_token=${uiToken}` }, { headers: await adminHeaders(e) }),
       method: 'PATCH',
     })
     expect(patchRes.status).toBe(200)
     const patchJson = (await patchRes.json()) as { database: Record<string, unknown> }
     expect(patchJson.database).toMatchObject({ has_spark_ui: true })
 
-    // Stored secret includes the UI fields
+    // Stored secret includes the split UI fields
     const row = (await listRows(e))[0]!
     const unsealed = JSON.parse(await openSecret(e, row.connection_secret as string)) as Record<string, unknown>
     expect(unsealed.ui_url).toBe(uiUrl)
     expect(unsealed.ui_platform_token).toBe(uiToken)
 
-    // Re-clearing Spark UI fields
+    // Re-clearing the Spark UI publish link
     const clearRes = await callWorker(e, `/api/admin/databases/${id}`, {
-      ...postJson({ ui_url: '', ui_platform_token: '' }, { headers: await adminHeaders(e) }),
+      ...postJson({ ui_url: '' }, { headers: await adminHeaders(e) }),
       method: 'PATCH',
     })
     expect(clearRes.status).toBe(200)
@@ -430,7 +481,7 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     expect(clearJson.database).toMatchObject({ has_spark_ui: false })
   })
 
-  it('refuses invalid or unpaired Spark UI fields on PATCH', async () => {
+  it('refuses a Spark UI publish link without a token on PATCH', async () => {
     const e = env()
     const id = await seed(e)
     const res = await callWorker(e, `/api/admin/databases/${id}`, {
@@ -438,15 +489,81 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
       method: 'PATCH',
     })
     expect(res.status).toBe(400)
-    expect(((await res.json()) as { error: string }).error).toContain('both be provided or both omitted')
+    expect(((await res.json()) as { error: string }).error).toContain('_token')
   })
 
-  it('updates Livy fields on an existing spark row without re-testing or re-entering connection_url', async () => {
+  it('still accepts the legacy two-field Spark UI shape on PATCH during the migration', async () => {
+    const e = env()
+    const id = await seed(e)
+    const uiUrl = 'https://spark-ui-4040.publish.example.dev'
+    const uiToken = 'spark-ui-token-secret'
+    const res = await callWorker(e, `/api/admin/databases/${id}`, {
+      ...postJson({ ui_url: uiUrl, ui_platform_token: uiToken }, { headers: await adminHeaders(e) }),
+      method: 'PATCH',
+    })
+    expect(res.status).toBe(200)
+    const json = (await res.json()) as { database: Record<string, unknown> }
+    expect(json.database).toMatchObject({ has_spark_ui: true })
+
+    const unsealed = JSON.parse(await openSecret(e, (await listRows(e))[0]!.connection_secret as string))
+    expect(unsealed.ui_url).toBe(uiUrl)
+    expect(unsealed.ui_platform_token).toBe(uiToken)
+  })
+
+  it('replaces the Spark UI publish link when connection_url and ui_url arrive in the same PATCH', async () => {
+    const e = env()
+    // Seed with an existing Spark UI pair so the connection_url branch would backfill the old token
+    // if it treated ui_url as the legacy two-field shape.
+    const sealed = await sealSecret(
+      e,
+      JSON.stringify({
+        url: URL,
+        platform_token: PLATFORM,
+        app_token: APP,
+        ui_url: 'https://old-ui.publish.example.dev',
+        ui_platform_token: 'old-ui-token',
+      })
+    )
+    await e.DB.prepare(
+      `INSERT INTO d1_databases (id, name, binding_name, cf_database_id, kind, connection_secret, is_active, created_at)
+       VALUES ('sp_ui', 'spark', 'spark:sp_ui', NULL, 'spark', ?1, 1, 0)`
+    )
+      .bind(sealed)
+      .run()
+
+    spark.queue.push({ kind: 'ok' })
+    const newUiUrl = 'https://new-ui.publish.example.dev'
+    const newUiToken = 'new-ui-token'
+    const res = await callWorker(e, '/api/admin/databases/sp_ui', {
+      ...postJson(
+        {
+          connection_url: `https://${HOST}/spark/?_token=new-platform`,
+          app_token: 'new-app',
+          ui_url: `${newUiUrl}/?_token=${newUiToken}`,
+        },
+        { headers: await adminHeaders(e) }
+      ),
+      method: 'PATCH',
+    })
+    expect(res.status).toBe(200)
+
+    const unsealed = JSON.parse(await openSecret(e, (await listRows(e))[0]!.connection_secret as string))
+    expect(unsealed).toMatchObject({
+      url: `${URL}/spark`,
+      platform_token: 'new-platform',
+      app_token: 'new-app',
+      ui_url: newUiUrl,
+      ui_platform_token: newUiToken,
+    })
+    expect(unsealed.ui_platform_token).not.toBe('old-ui-token')
+  })
+
+  it('updates the Livy publish link on an existing spark row without re-testing or re-entering connection_url', async () => {
     const e = env()
     const id = await seed(e)
     const res = await callWorker(e, `/api/admin/databases/${id}`, {
       ...postJson(
-        { livy_url: 'https://livy-target.example.dev', livy_platform_token: 'livy-tok-123' },
+        { livy_url: 'https://livy-target.example.dev?_token=livy-tok-123' },
         { headers: await adminHeaders(e) }
       ),
       method: 'PATCH',
@@ -466,7 +583,7 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     })
   })
 
-  it('clears Livy fields when both are set to empty string', async () => {
+  it('clears the Livy publish link when set to empty string', async () => {
     const e = env()
     const sealed = await sealSecret(
       e,
@@ -486,7 +603,7 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
       .run()
 
     const res = await callWorker(e, '/api/admin/databases/sp2', {
-      ...postJson({ livy_url: '', livy_platform_token: '' }, { headers: await adminHeaders(e) }),
+      ...postJson({ livy_url: '' }, { headers: await adminHeaders(e) }),
       method: 'PATCH',
     })
     expect(res.status).toBe(200)
@@ -498,14 +615,13 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     expect(unsealed.livy_platform_token).toBeUndefined()
   })
 
-  it('updates History Server fields on an existing spark row without re-testing or re-entering connection_url', async () => {
+  it('updates the History Server publish link on an existing spark row without re-testing or re-entering connection_url', async () => {
     const e = env()
     const id = await seed(e)
     const res = await callWorker(e, `/api/admin/databases/${id}`, {
       ...postJson(
         {
-          history_url: 'https://history-18080.publish.example.dev',
-          history_platform_token: 'history-tok-123',
+          history_url: 'https://history-18080.publish.example.dev?_token=history-tok-123',
         },
         { headers: await adminHeaders(e) }
       ),
@@ -526,7 +642,7 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     })
   })
 
-  it('clears History Server fields when both are set to empty string', async () => {
+  it('clears the History Server publish link when set to empty string', async () => {
     const e = env()
     const sealed = await sealSecret(
       e,
@@ -546,7 +662,7 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
       .run()
 
     const res = await callWorker(e, '/api/admin/databases/sp3', {
-      ...postJson({ history_url: '', history_platform_token: '' }, { headers: await adminHeaders(e) }),
+      ...postJson({ history_url: '' }, { headers: await adminHeaders(e) }),
       method: 'PATCH',
     })
     expect(res.status).toBe(200)
@@ -558,7 +674,7 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     expect(unsealed.history_platform_token).toBeUndefined()
   })
 
-  it('rejects unpaired History Server fields in PATCH with 400', async () => {
+  it('rejects a History Server publish link without a token in PATCH with 400', async () => {
     const e = env()
     const id = await seed(e)
     const res = await callWorker(e, `/api/admin/databases/${id}`, {
@@ -566,10 +682,10 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
       method: 'PATCH',
     })
     expect(res.status).toBe(400)
-    expect(((await res.json()) as { error: string }).error).toContain('together')
+    expect(((await res.json()) as { error: string }).error).toContain('_token')
   })
 
-  it('rejects unpaired Livy fields in PATCH with 400', async () => {
+  it('rejects a Livy publish link without a token in PATCH with 400', async () => {
     const e = env()
     const id = await seed(e)
     const res = await callWorker(e, `/api/admin/databases/${id}`, {
@@ -729,6 +845,76 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     })
     expect(res.status).toBe(400)
     expect(((await res.json()) as { error: string }).error).toContain('Worker UI is only available for Spark databases')
+  })
+
+  it('updates the Master UI publish link on an existing spark row without re-testing or re-entering connection_url', async () => {
+    const e = env()
+    const id = await seed(e)
+    const masterUrl = 'https://master-8081.publish.example.dev'
+    const masterToken = 'master-tok-123'
+    const res = await callWorker(e, `/api/admin/databases/${id}`, {
+      ...postJson({ master_ui_url: `${masterUrl}/?_token=${masterToken}` }, { headers: await adminHeaders(e) }),
+      method: 'PATCH',
+    })
+    expect(res.status).toBe(200)
+    const json = (await res.json()) as { database: Record<string, unknown> }
+    expect(json.database).toMatchObject({ has_master_ui: true })
+    expect(spark.calls).toEqual([]) // Did not invoke Spark health check
+
+    const sealed = (await listRows(e))[0]!.connection_secret as string
+    expect(JSON.parse(await openSecret(e, sealed))).toMatchObject({
+      url: URL,
+      platform_token: PLATFORM,
+      app_token: APP,
+      master_url: masterUrl,
+      master_platform_token: masterToken,
+    })
+  })
+
+  it('clears the Master UI publish link when master_ui_url is set to empty string', async () => {
+    const e = env()
+    const sealed = await sealSecret(
+      e,
+      JSON.stringify({
+        url: URL,
+        platform_token: PLATFORM,
+        app_token: APP,
+        master_url: 'https://master-8081.publish.example.dev',
+        master_platform_token: 'tok',
+      })
+    )
+    await e.DB.prepare(
+      `INSERT INTO d1_databases (id, name, binding_name, cf_database_id, kind, connection_secret, is_active, created_at)
+       VALUES ('sp5', 'spark5', 'spark:sp5', NULL, 'spark', ?1, 1, 0)`
+    )
+      .bind(sealed)
+      .run()
+
+    const res = await callWorker(e, '/api/admin/databases/sp5', {
+      ...postJson({ master_ui_url: '' }, { headers: await adminHeaders(e) }),
+      method: 'PATCH',
+    })
+    expect(res.status).toBe(200)
+    const json = (await res.json()) as { database: Record<string, unknown> }
+    expect(json.database).toMatchObject({ has_master_ui: false })
+
+    const unsealed = JSON.parse(await openSecret(e, (await listRows(e))[0]!.connection_secret as string))
+    expect(unsealed.master_url).toBeUndefined()
+    expect(unsealed.master_platform_token).toBeUndefined()
+  })
+
+  it('rejects Master UI fields on PATCH for non-spark targets with 400', async () => {
+    const e = env()
+    await e.DB.prepare(
+      `INSERT INTO d1_databases (id, name, binding_name, cf_database_id, kind, connection_secret, is_active, created_at)
+       VALUES ('pg4', 'pg-test', 'pg:pg4', NULL, 'postgres', NULL, 1, 0)`
+    ).run()
+    const res = await callWorker(e, '/api/admin/databases/pg4', {
+      ...postJson({ master_ui_url: 'https://master.example.dev?_token=tok' }, { headers: await adminHeaders(e) }),
+      method: 'PATCH',
+    })
+    expect(res.status).toBe(400)
+    expect(((await res.json()) as { error: string }).error).toContain('Master UI is only available for Spark databases')
   })
 })
 

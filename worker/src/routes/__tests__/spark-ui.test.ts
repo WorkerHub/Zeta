@@ -651,6 +651,11 @@ describe('/spark-ui proxying with signed cookie', () => {
       )
       expect(rewriteSparkUiUrl('//spark:8082/logPage/?appId=app-1', UI_URL)).toBe('/spark-worker/logPage/?appId=app-1')
     })
+
+    it('rewrites spark:8081 master links into the /spark-master mount', () => {
+      expect(rewriteSparkUiUrl('spark:8081/', UI_URL)).toBe('/spark-master/')
+      expect(rewriteSparkUiUrl('http://spark:8081/app/', UI_URL)).toBe('/spark-master/app/')
+    })
   })
 
   describe('rewriteSparkUiLocation', () => {

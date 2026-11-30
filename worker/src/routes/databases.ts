@@ -8,6 +8,7 @@ import { openSecret } from '../lib/secrets'
 import type { SparkAccess } from '../lib/spark-access'
 import {
   checkDatabaseHasHistoryServer,
+  checkDatabaseHasMasterUi,
   checkDatabaseHasSparkUi,
   checkDatabaseHasWorkerUi,
   checkHasLivy,
@@ -72,6 +73,7 @@ databases.get('/', async (c) => {
         const has_livy = await checkHasLivy(c.env, db)
         const has_history_server = await checkDatabaseHasHistoryServer(c.env, db)
         const has_worker_ui = await checkDatabaseHasWorkerUi(c.env, db)
+        const has_master_ui = await checkDatabaseHasMasterUi(c.env, db)
         return {
           id: db.id,
           name: db.name,
@@ -88,6 +90,7 @@ databases.get('/', async (c) => {
           has_livy,
           has_history_server,
           has_worker_ui,
+          has_master_ui,
         }
       })
     )

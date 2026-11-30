@@ -1,7 +1,7 @@
 import type { MiddlewareHandler } from 'hono'
-import type { Env, Variables } from '../types'
-import { SPARK_WORKER_MOUNT } from '../lib/spark-worker-link'
 import { r2Host } from '../lib/r2-presign'
+import { SPARK_MASTER_MOUNT, SPARK_WORKER_MOUNT } from '../lib/spark-worker-link'
+import type { Env, Variables } from '../types'
 
 // Secure whenever the app is configured for HTTPS *or* this request actually arrived over HTTPS,
 // so a mistyped http:// APP_URL behind TLS cannot strip the refresh cookie's Secure flag or HSTS.
@@ -17,7 +17,8 @@ export const securityHeaders: MiddlewareHandler<{ Bindings: Env; Variables: Vari
   if (
     c.req.path.startsWith('/spark-ui') ||
     c.req.path.startsWith('/spark-history') ||
-    c.req.path.startsWith(SPARK_WORKER_MOUNT)
+    c.req.path.startsWith(SPARK_WORKER_MOUNT) ||
+    c.req.path.startsWith(SPARK_MASTER_MOUNT)
   ) {
     c.header('X-Frame-Options', 'SAMEORIGIN')
     c.header(

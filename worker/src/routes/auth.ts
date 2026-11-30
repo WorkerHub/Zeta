@@ -1,38 +1,43 @@
-import { Hono } from 'hono'
-import { getCookie } from 'hono/cookie'
-import type { Env, Variables, UserRow, PasskeyCredentialRow } from '../types'
-import { nanoid, otpCode, uuid } from '../lib/id'
-import { now, getSetting, audit, tables } from '../lib/db'
-import { KV } from '../lib/kv'
-import { isSecure } from '../middleware/security'
-import { resolveAppOrigin, resolveRpID } from '../lib/app-url'
-import { SPARK_WORKER_MOUNT, SPARK_WORKER_SESSION_COOKIE } from '../lib/spark-worker-link'
-import {
-  hashPassword,
-  verifyPassword,
-  createAccessToken,
-  createRefreshToken,
-  createPending2faToken,
-  verifyRefreshToken,
-  verifyPending2faToken,
-  revokeRefreshToken,
-  isRefreshTokenRevoked,
-  beginLoginAttempt,
-  loginAttemptSucceeded,
-  check2faRateLimit,
-  reset2faAttempts,
-  checkEmailRateLimit,
-  checkRegisterRateLimit,
-  checkPasskeyLoginOptionsRateLimit,
-  beginPasskeyLoginAttempt,
-  checkAccountLoginRateLimit,
-  parseUserHandle,
-  extractChallengeFromClientData,
-} from '../lib/auth'
-import { sendEmail, buildVerificationEmail, buildPasswordResetEmail, buildOtpEmail } from '../lib/email'
-import { verifyTotpCode, decryptTotpSecret } from '../lib/totp'
 import { generateAuthenticationOptions, verifyAuthenticationResponse } from '@simplewebauthn/server'
 import { isoBase64URL } from '@simplewebauthn/server/helpers'
+import { Hono } from 'hono'
+import { getCookie } from 'hono/cookie'
+import { resolveAppOrigin, resolveRpID } from '../lib/app-url'
+import {
+  beginLoginAttempt,
+  beginPasskeyLoginAttempt,
+  check2faRateLimit,
+  checkAccountLoginRateLimit,
+  checkEmailRateLimit,
+  checkPasskeyLoginOptionsRateLimit,
+  checkRegisterRateLimit,
+  createAccessToken,
+  createPending2faToken,
+  createRefreshToken,
+  extractChallengeFromClientData,
+  hashPassword,
+  isRefreshTokenRevoked,
+  loginAttemptSucceeded,
+  parseUserHandle,
+  reset2faAttempts,
+  revokeRefreshToken,
+  verifyPassword,
+  verifyPending2faToken,
+  verifyRefreshToken,
+} from '../lib/auth'
+import { audit, getSetting, now, tables } from '../lib/db'
+import { buildOtpEmail, buildPasswordResetEmail, buildVerificationEmail, sendEmail } from '../lib/email'
+import { nanoid, otpCode, uuid } from '../lib/id'
+import { KV } from '../lib/kv'
+import {
+  SPARK_MASTER_MOUNT,
+  SPARK_MASTER_SESSION_COOKIE,
+  SPARK_WORKER_MOUNT,
+  SPARK_WORKER_SESSION_COOKIE,
+} from '../lib/spark-worker-link'
+import { decryptTotpSecret, verifyTotpCode } from '../lib/totp'
+import { isSecure } from '../middleware/security'
+import type { Env, PasskeyCredentialRow, UserRow, Variables } from '../types'
 
 const auth = new Hono<{ Bindings: Env; Variables: Variables }>()
 
@@ -73,6 +78,11 @@ function clearSparkHistoryCookie(c: HeaderSetter, secure: boolean): void {
 function clearSparkWorkerCookie(c: HeaderSetter, secure: boolean): void {
   const flags = `HttpOnly; Path=${SPARK_WORKER_MOUNT}; Max-Age=0; SameSite=Lax${secure ? '; Secure' : ''}`
   c.header('Set-Cookie', `${SPARK_WORKER_SESSION_COOKIE}=; ${flags}`, { append: true })
+}
+
+function clearSparkMasterCookie(c: HeaderSetter, secure: boolean): void {
+  const flags = `HttpOnly; Path=${SPARK_MASTER_MOUNT}; Max-Age=0; SameSite=Lax${secure ? '; Secure' : ''}`
+  c.header('Set-Cookie', `${SPARK_MASTER_SESSION_COOKIE}=; ${flags}`, { append: true })
 }
 
 // ── POST /api/auth/register ───────────────────────────────────────────────────
@@ -437,6 +447,7 @@ auth.post('/logout', async (c) => {
   clearSparkUiCookie(c, isSecure(c))
   clearSparkHistoryCookie(c, isSecure(c))
   clearSparkWorkerCookie(c, isSecure(c))
+  clearSparkMasterCookie(c, isSecure(c))
   return c.json({ message: 'Logged out' })
 })
 

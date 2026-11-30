@@ -15,10 +15,12 @@ import { openSecret, sealLegacySecret, sealSecret } from '../lib/secrets'
 import { runSetup } from '../lib/setup'
 import {
   checkDatabaseHasHistoryServer,
+  checkDatabaseHasMasterUi,
   checkDatabaseHasSparkUi,
   checkDatabaseHasWorkerUi,
   checkHasLivy,
   normalizeSparkAccess,
+  publishLinkCarriesToken,
 } from '../lib/spark-access'
 import { SparkQueryError, testSparkConnection } from '../lib/spark-executor'
 import { sparkSessionKey } from '../lib/spark-profile'
@@ -311,6 +313,7 @@ interface ConnectionBody {
   history_url?: unknown
   history_platform_token?: unknown
   worker_ui_url?: unknown
+  master_ui_url?: unknown
 }
 
 // Proves pasted credentials against the real server before anything is saved. Registration,
@@ -339,6 +342,7 @@ async function verifyConnection(
       history_url: body.history_url,
       history_platform_token: body.history_platform_token,
       worker_ui_url: body.worker_ui_url,
+      master_ui_url: body.master_ui_url,
     })
     if (!access.ok) return c.json({ error: access.error }, 400)
     try {
@@ -393,6 +397,7 @@ async function adminDatabaseDto(env: Env, row: DatabaseRow) {
   const has_livy = await checkHasLivy(env, row)
   const has_history_server = await checkDatabaseHasHistoryServer(env, row)
   const has_worker_ui = await checkDatabaseHasWorkerUi(env, row)
+  const has_master_ui = await checkDatabaseHasMasterUi(env, row)
   return {
     ...rest,
     kind,
@@ -403,6 +408,7 @@ async function adminDatabaseDto(env: Env, row: DatabaseRow) {
     has_livy,
     has_history_server,
     has_worker_ui,
+    has_master_ui,
     is_app_db: isAppDb(env, row.cf_database_id),
   }
 }
@@ -498,6 +504,7 @@ admin.post('/databases', async (c) => {
       history_url?: unknown
       history_platform_token?: unknown
       worker_ui_url?: unknown
+      master_ui_url?: unknown
       provider?: unknown
     }>()
     .catch(() => null)
@@ -517,6 +524,9 @@ admin.post('/databases', async (c) => {
   }
   if (kind !== 'spark' && body.worker_ui_url !== undefined) {
     return c.json({ error: 'Worker UI is only available for Spark databases.' }, 400)
+  }
+  if (kind !== 'spark' && body.master_ui_url !== undefined) {
+    return c.json({ error: 'Master UI is only available for Spark databases.' }, 400)
   }
 
   // Display-only label; a blank value keeps the engine's own provider.
@@ -633,6 +643,7 @@ admin.patch('/databases/:id', async (c) => {
       history_url?: unknown
       history_platform_token?: unknown
       worker_ui_url?: unknown
+      master_ui_url?: unknown
       provider?: unknown
     }>()
     .catch(() => null)
@@ -672,6 +683,9 @@ admin.patch('/databases/:id', async (c) => {
   if (rowKind !== 'spark' && body.worker_ui_url !== undefined) {
     return c.json({ error: 'Worker UI is only available for Spark databases.' }, 400)
   }
+  if (rowKind !== 'spark' && body.master_ui_url !== undefined) {
+    return c.json({ error: 'Master UI is only available for Spark databases.' }, 400)
+  }
 
   const updates: string[] = []
   const bindings: unknown[] = []
@@ -688,6 +702,7 @@ admin.patch('/databases/:id', async (c) => {
     let historyUrlToPass = body.history_url
     let historyTokenToPass = body.history_platform_token
     let workerUiUrlToPass = body.worker_ui_url
+    let masterUiUrlToPass = body.master_ui_url
     if (
       rowKind === 'spark' &&
       row.connection_secret &&
@@ -697,21 +712,44 @@ admin.patch('/databases/:id', async (c) => {
         livyTokenToPass === undefined ||
         historyUrlToPass === undefined ||
         historyTokenToPass === undefined ||
-        workerUiUrlToPass === undefined)
+        workerUiUrlToPass === undefined ||
+        masterUiUrlToPass === undefined)
     ) {
       try {
         const existing = JSON.parse(await openSecret(c.env, row.connection_secret))
-        if (uiUrlToPass === undefined) uiUrlToPass = existing.ui_url
-        if (uiTokenToPass === undefined) uiTokenToPass = existing.ui_platform_token
-        if (livyUrlToPass === undefined) livyUrlToPass = existing.livy_url
-        if (livyTokenToPass === undefined) livyTokenToPass = existing.livy_platform_token
-        if (historyUrlToPass === undefined) historyUrlToPass = existing.history_url
-        if (historyTokenToPass === undefined) historyTokenToPass = existing.history_platform_token
+        // The same-field groups (ui/livy/history) now travel as a single publish link whose token
+        // rides in `?_token=`. When the body already sent the link, do not backfill the stored token
+        // alongside it — normalizeSparkAccess would then see both shapes and refuse the merge.
+        if (uiUrlToPass === undefined) {
+          uiUrlToPass = existing.ui_url
+          if (uiTokenToPass === undefined) uiTokenToPass = existing.ui_platform_token
+        } else if (typeof uiUrlToPass === 'string' && publishLinkCarriesToken(uiUrlToPass)) {
+          uiTokenToPass = undefined
+        }
+        if (livyUrlToPass === undefined) {
+          livyUrlToPass = existing.livy_url
+          if (livyTokenToPass === undefined) livyTokenToPass = existing.livy_platform_token
+        } else if (typeof livyUrlToPass === 'string' && publishLinkCarriesToken(livyUrlToPass)) {
+          livyTokenToPass = undefined
+        }
+        if (historyUrlToPass === undefined) {
+          historyUrlToPass = existing.history_url
+          if (historyTokenToPass === undefined) historyTokenToPass = existing.history_platform_token
+        } else if (typeof historyUrlToPass === 'string' && publishLinkCarriesToken(historyUrlToPass)) {
+          historyTokenToPass = undefined
+        }
         if (workerUiUrlToPass === undefined) {
           const workerUrl = typeof existing.worker_url === 'string' ? existing.worker_url : ''
           const workerToken = typeof existing.worker_platform_token === 'string' ? existing.worker_platform_token : ''
           if (workerUrl && workerToken) {
             workerUiUrlToPass = `${workerUrl}?${new URLSearchParams({ _token: workerToken }).toString()}`
+          }
+        }
+        if (masterUiUrlToPass === undefined) {
+          const masterUrl = typeof existing.master_url === 'string' ? existing.master_url : ''
+          const masterToken = typeof existing.master_platform_token === 'string' ? existing.master_platform_token : ''
+          if (masterUrl && masterToken) {
+            masterUiUrlToPass = `${masterUrl}?${new URLSearchParams({ _token: masterToken }).toString()}`
           }
         }
       } catch {
@@ -727,6 +765,7 @@ admin.patch('/databases/:id', async (c) => {
       history_url: historyUrlToPass,
       history_platform_token: historyTokenToPass,
       worker_ui_url: workerUiUrlToPass,
+      master_ui_url: masterUiUrlToPass,
     })
     if (verified instanceof Response) return verified
     updates.push(`connection_secret = ?${i++}`)
@@ -734,12 +773,10 @@ admin.patch('/databases/:id', async (c) => {
   } else if (
     rowKind === 'spark' &&
     (body.ui_url !== undefined ||
-      body.ui_platform_token !== undefined ||
       body.livy_url !== undefined ||
-      body.livy_platform_token !== undefined ||
       body.history_url !== undefined ||
-      body.history_platform_token !== undefined ||
-      body.worker_ui_url !== undefined)
+      body.worker_ui_url !== undefined ||
+      body.master_ui_url !== undefined)
   ) {
     if (!row.connection_secret) {
       return c.json({ error: 'Database has no connection credentials configured.' }, 400)
@@ -751,58 +788,59 @@ admin.patch('/databases/:id', async (c) => {
     } catch {
       return c.json({ error: 'The stored connection for this database could not be read.' }, 500)
     }
-    const merged: Record<string, unknown> = {
-      ...storedAccess,
-      ui_url:
-        body.ui_url !== undefined
-          ? body.ui_url === '' || body.ui_url === null
-            ? undefined
-            : body.ui_url
-          : storedAccess.ui_url,
-      ui_platform_token:
-        body.ui_platform_token !== undefined
-          ? body.ui_platform_token === '' || body.ui_platform_token === null
-            ? undefined
-            : body.ui_platform_token
-          : storedAccess.ui_platform_token,
-      livy_url:
-        body.livy_url !== undefined
-          ? body.livy_url === '' || body.livy_url === null
-            ? undefined
-            : body.livy_url
-          : storedAccess.livy_url,
-      livy_platform_token:
-        body.livy_platform_token !== undefined
-          ? body.livy_platform_token === '' || body.livy_platform_token === null
-            ? undefined
-            : body.livy_platform_token
-          : storedAccess.livy_platform_token,
-      history_url:
-        body.history_url !== undefined
-          ? body.history_url === '' || body.history_url === null
-            ? undefined
-            : body.history_url
-          : storedAccess.history_url,
-      history_platform_token:
-        body.history_platform_token !== undefined
-          ? body.history_platform_token === '' || body.history_platform_token === null
-            ? undefined
-            : body.history_platform_token
-          : storedAccess.history_platform_token,
-    }
-    if (body.worker_ui_url !== undefined) {
-      // A blank clears the Worker UI; otherwise the pasted publish link replaces the stored
-      // address + token pair, which normalizeSparkAccess splits back into its stored shape.
-      if (body.worker_ui_url === '' || body.worker_ui_url === null) {
-        delete merged.worker_url
-        delete merged.worker_platform_token
-        delete merged.worker_ui_url
+    const merged: Record<string, unknown> = { ...storedAccess }
+
+    // Spark UI, Livy and History Server share their field name between the pasted publish link and
+    // the stored clean address. A pasted link with `?_token=` replaces the pair; a blank clears it;
+    // the legacy two-field shape (clean address + separate token) is still accepted so an old client
+    // keeps working through the migration. A clean address without a token is handed to
+    // normalizeSparkAccess, which refuses it.
+    const setSameFieldPublish = (field: 'ui_url' | 'livy_url' | 'history_url', tokenField: string) => {
+      const value = body[field]
+      if (value === undefined) return
+      if (value === '' || value === null) {
+        delete merged[field]
+        delete merged[tokenField]
+        return
+      }
+      const separateToken = body[tokenField as keyof typeof body]
+      if (typeof value === 'string' && publishLinkCarriesToken(value)) {
+        merged[field] = value
+        delete merged[tokenField]
+      } else if (separateToken !== undefined && separateToken !== '' && separateToken !== null) {
+        merged[field] = value
+        merged[tokenField] = separateToken
       } else {
-        merged.worker_ui_url = body.worker_ui_url
-        delete merged.worker_url
-        delete merged.worker_platform_token
+        merged[field] = value
+        delete merged[tokenField]
       }
     }
+    setSameFieldPublish('ui_url', 'ui_platform_token')
+    setSameFieldPublish('livy_url', 'livy_platform_token')
+    setSameFieldPublish('history_url', 'history_platform_token')
+
+    // Worker UI and Master UI use a dedicated publish-link field distinct from their stored clean
+    // address, exactly like the registration path.
+    const setDistinctPublish = (
+      inputField: 'worker_ui_url' | 'master_ui_url',
+      urlField: 'worker_url' | 'master_url',
+      tokenField: 'worker_platform_token' | 'master_platform_token'
+    ) => {
+      const value = body[inputField]
+      if (value === undefined) return
+      if (value === '' || value === null) {
+        delete merged[urlField]
+        delete merged[tokenField]
+        delete merged[inputField]
+      } else {
+        merged[inputField] = value
+        delete merged[urlField]
+        delete merged[tokenField]
+      }
+    }
+    setDistinctPublish('worker_ui_url', 'worker_url', 'worker_platform_token')
+    setDistinctPublish('master_ui_url', 'master_url', 'master_platform_token')
+
     const normalized = normalizeSparkAccess(merged)
     if (!normalized.ok) return c.json({ error: normalized.error }, 400)
     updates.push(`connection_secret = ?${i++}`)

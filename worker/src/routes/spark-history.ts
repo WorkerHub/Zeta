@@ -9,8 +9,8 @@ import { tables } from '../lib/db'
 import { openSecret } from '../lib/secrets'
 import { normalizeSparkAccess } from '../lib/spark-access'
 import {
-  rewriteSparkWorkerLink,
-  rewriteSparkWorkerLinksInJson,
+  rewriteSparkFixedHostLink,
+  rewriteSparkFixedHostLinksInJson,
   SPARK_WORKER_MOUNT,
   SPARK_WORKER_SESSION_COOKIE,
 } from '../lib/spark-worker-link'
@@ -44,8 +44,8 @@ function withMount(path: string): string {
 }
 
 export function rewriteHistoryLocation(location: string, historyUrl: string, requestUrl?: string): string {
-  const workerLink = rewriteSparkWorkerLink(location)
-  if (workerLink) return workerLink
+  const fixedHostLink = rewriteSparkFixedHostLink(location)
+  if (fixedHostLink) return fixedHostLink
   try {
     const locUrl = new URL(location)
     const targetUrl = new URL(historyUrl)
@@ -98,8 +98,8 @@ export function rewriteHistoryLocation(location: string, historyUrl: string, req
 export function rewriteHistoryUrl(val: string, historyUrl: string, _requestUrl?: string, baseUrl?: string): string {
   if (!val || typeof val !== 'string') return val
   const trimmed = val.trim()
-  const workerLink = rewriteSparkWorkerLink(trimmed)
-  if (workerLink) return workerLink
+  const fixedHostLink = rewriteSparkFixedHostLink(trimmed)
+  if (fixedHostLink) return fixedHostLink
   if (
     !trimmed ||
     trimmed.startsWith('#') ||
@@ -425,7 +425,7 @@ async function handleSparkHistory(c: Context<{ Bindings: Env; Variables: Variabl
         sanitizedJson = sanitizedJson.replaceAll(parsedTarget.origin, HISTORY_MOUNT)
       }
     } catch {}
-    sanitizedJson = rewriteSparkWorkerLinksInJson(sanitizedJson)
+    sanitizedJson = rewriteSparkFixedHostLinksInJson(sanitizedJson)
     return new Response(sanitizedJson, {
       status: proxyRes.status,
       statusText: proxyRes.statusText,

@@ -1,36 +1,37 @@
 import { Hono } from 'hono'
-import { cors } from 'hono/cors'
 import { bodyLimit } from 'hono/body-limit'
-import type { Env, Variables } from './types'
-import { securityHeaders } from './middleware/security'
+import { cors } from 'hono/cors'
 import { resolveAppOrigin } from './lib/app-url'
-import { pruneArchivedLogs } from './lib/log-archive'
 import { pruneExpiredJarUploads } from './lib/jar-uploads'
+import { pruneArchivedLogs } from './lib/log-archive'
 import {
   CALLBACK_HEADERS,
   CALLBACK_PATH,
   CALLBACK_PROTOCOL_VERSION,
-  WAKER_CLEANUP_JOB_NAME,
   claimWakerExecution,
   completeWakerExecution,
   releaseWakerExecution,
   verifyWakerSignature,
+  WAKER_CLEANUP_JOB_NAME,
   wakerGateState,
   wakerSigningKey,
 } from './lib/waker'
-import auth from './routes/auth'
-import profile from './routes/profile'
-import databases from './routes/databases'
-import sparkProfiles from './routes/spark-profiles'
-import livy from './routes/livy'
-import query from './routes/query'
-import notebooks from './routes/notebooks'
+import { securityHeaders } from './middleware/security'
 import admin from './routes/admin'
-import setup from './routes/setup'
-import sparkUi, { sparkUiApi } from './routes/spark-ui'
-import sparkHistory, { sparkHistoryApi } from './routes/spark-history'
-import sparkWorker, { sparkWorkerApi } from './routes/spark-worker'
+import auth from './routes/auth'
+import databases from './routes/databases'
 import jars from './routes/jars'
+import livy from './routes/livy'
+import notebooks from './routes/notebooks'
+import profile from './routes/profile'
+import query from './routes/query'
+import setup from './routes/setup'
+import sparkHistory, { sparkHistoryApi } from './routes/spark-history'
+import sparkMaster, { sparkMasterApi } from './routes/spark-master'
+import sparkProfiles from './routes/spark-profiles'
+import sparkUi, { sparkUiApi } from './routes/spark-ui'
+import sparkWorker, { sparkWorkerApi } from './routes/spark-worker'
+import type { Env, Variables } from './types'
 
 const app = new Hono<{ Bindings: Env; Variables: Variables }>()
 
@@ -77,6 +78,7 @@ app.route('/api/setup', setup)
 app.route('/api/spark-ui', sparkUiApi)
 app.route('/api/spark-history', sparkHistoryApi)
 app.route('/api/spark-worker', sparkWorkerApi)
+app.route('/api/spark-master', sparkMasterApi)
 app.route('/api/jars', jars)
 
 // ── Waker callback (periodic log-archive cleanup, frozen contract v2) ──────────
@@ -215,6 +217,10 @@ app.route('/spark-history', sparkHistory)
 // ── Worker UI proxy ──────────────────────────────────────────────────────────
 
 app.route('/spark-worker', sparkWorker)
+
+// ── Master UI proxy ───────────────────────────────────────────────────────────
+
+app.route('/spark-master', sparkMaster)
 
 // ── Serve SPA (Workers Assets fallback) ──────────────────────────────────────
 
