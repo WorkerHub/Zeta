@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Env } from '../../types'
-import { batchBody, bearer, callWorker, callWorkerStream, fakeD1, fakeEnv, postJson } from './fakes'
+import { bearer, callWorker, fakeD1, fakeEnv, postJson } from './fakes'
 
 const APP_DB = '11111111-1111-4111-8111-111111111111'
 const DB_1 = '22222222-2222-4222-8222-222222222222'
@@ -209,20 +209,16 @@ describe('application database as a query target (ALLOW_APP_DB_AS_TARGET)', () =
   // target-resolution failures.
   async function runStatement(env: Env, sql: string, headers: Record<string, string>) {
     const single = await callWorker(env, '/api/query', postJson({ databaseId: 'db1', sql }, { headers }))
-    const { status: batchStatus, events: batchEvents } = await callWorkerStream(
+    const batch = await callWorker(
       env,
       '/api/query/batch',
       postJson({ databaseId: 'db1', statements: [sql] }, { headers })
     )
     const singleBody = (await single.json()) as { error?: string }
-    // A 200 batch answer is NDJSON (per-statement entries); anything else is a plain JSON error.
-    const batchError =
-      batchStatus === 200
-        ? batchBody(batchEvents).results?.[0]?.error
-        : ((batchEvents[0] as { error?: string } | undefined)?.error as string | undefined)
+    const batchBody = (await batch.json()) as { error?: string; results?: Array<{ error?: string }> }
     return {
       single: { status: single.status, error: singleBody.error },
-      batch: { status: batchStatus, error: batchError },
+      batch: { status: batch.status, error: batchBody.results?.[0]?.error ?? batchBody.error },
     }
   }
 
