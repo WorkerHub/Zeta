@@ -1,4 +1,4 @@
-import type { DbKind, NotebookRunSummary, StatementResult } from '../types'
+import type { NotebookRunSummary, StatementResult } from '../types'
 
 // ── Per-notebook state of the saved runs and of the run in flight ────────────
 // (see hooks/useNotebookRuns.ts)
@@ -66,84 +66,74 @@ export function removeRun(s: NotebookRunsState, runId: string): NotebookRunsStat
 
 // ── The run in flight ────────────────────────────────────────────────────────
 
-// A run the user cancelled, as the results area announces it. `caveat` is the one thing the
-// cancellation of a flag-only engine owes the reader: D1 and TiDB have no way to kill a statement,
-// so the one in flight still finishes on the server while the statements after it never run.
-// PostgreSQL and Spark really kill it, so they carry no caveat.
-export interface CancelNotice {
-  caveat: boolean
+// One statement of the run in flight, as the per-statement sidebar shows it. The list is seeded at
+// `runningPending` (all queued) and driven by the stream's events: `statement_started` flips one to
+// running, `statement_done` lands its result (success / error / cancelled), and an early stop turns
+// the never-started tail into `not_run`.
+export type StatementPhase = 'queued' | 'running' | 'success' | 'error' | 'cancelled' | 'not_run'
+
+export interface StatementItem {
+  sql: string
+  phase: StatementPhase
+  startedAt: number | null
+  result: StatementResult | null
 }
 
-// The notice a cancelled execution earns, by the engine it targeted. Every engine announces the
-// cancellation; only the flag-only engines add the caveat — D1 and TiDB cannot kill the statement
-// in flight, PostgreSQL and Spark do.
-export function cancelNotice(kind: DbKind): CancelNotice {
-  return { caveat: kind === 'sqlite' || kind === 'mysql' }
+export function initStatements(statements: string[]): StatementItem[] {
+  return statements.map((sql) => ({ sql, phase: 'queued', startedAt: null, result: null }))
 }
 
-// The notice a run opened from history earns. Its record keeps the `cancelled` flag but not the
-// engine that ran it, so it announces the cancellation without claiming a caveat.
-export function runCancelNotice(run: { cancelled?: boolean }): CancelNotice | null {
-  return run.cancelled ? { caveat: false } : null
+export function statementStarted(items: StatementItem[], index: number, now = Date.now()): StatementItem[] {
+  if (index < 0 || index >= items.length) return items
+  const next = items.slice()
+  next[index] = { ...next[index]!, phase: 'running', startedAt: now }
+  return next
 }
 
-// A batch that stopped at its first failing statement (the worker's `halted`): the failing
-// statement's position (from 1) and how many submitted statements never ran.
-export interface HaltNotice {
-  failedAt: number
-  remaining: number
+export function statementDone(items: StatementItem[], index: number, result: StatementResult): StatementItem[] {
+  if (index < 0 || index >= items.length) return items
+  const phase: StatementPhase = result.error ? 'error' : result.cancelled ? 'cancelled' : 'success'
+  const next = items.slice()
+  next[index] = { sql: result.sql || next[index]!.sql, phase, startedAt: next[index]!.startedAt, result }
+  return next
 }
 
-// The notice a batch response earns. A run that completed is not halted (the worker leaves
-// `halted` out or sends false), and a halt that left nothing unrun has nothing to announce, so
-// both give null. The failing statement is the last entry carrying an error; the position falls
-// back to the returned count when the worker sent no error entry.
-export function haltNotice(
-  halted: boolean | undefined,
-  results: StatementResult[],
-  submitted: number
-): HaltNotice | null {
-  const remaining = submitted - results.length
-  if (!halted || results.length === 0 || remaining <= 0) return null
-  let failedAt = results.length
-  for (let i = results.length - 1; i >= 0; i--) {
-    if (results[i]!.error) {
-      failedAt = i + 1
-      break
-    }
+export function abortRemaining(items: StatementItem[], fromIndex: number): StatementItem[] {
+  const next = items.slice()
+  for (let i = fromIndex; i < next.length; i++) {
+    if (next[i]!.phase === 'queued') next[i] = { ...next[i]!, phase: 'not_run' }
   }
-  return { failedAt, remaining }
+  return next
 }
 
-// The notice a run saved by the worker carries: its record keeps `halted` and how many statements
-// the run submitted (`statement_count`), so a run opened from history — after a reload or on
-// another device — announces the same halt as the response that created it. A record from before
-// the halt column existed has no `halted`, and one whose counts do not leave anything unrun gives
-// null, so nothing is ever announced from guesswork.
-export function runHaltNotice(
-  run: { halted?: boolean; statement_count: number },
-  results: StatementResult[]
-): HaltNotice | null {
-  return haltNotice(run.halted, results, run.statement_count)
+// The per-statement list of a run that already finished (a saved run reopened from history, or its
+// cached results): the attempted statements read from their entries, the skipped tail padded as
+// `not_run` (its SQL is not stored, so it only keeps its number).
+export function completedStatements(results: StatementResult[], statementCount: number): StatementItem[] {
+  const items: StatementItem[] = results.map((result) => ({
+    sql: result.sql,
+    phase: result.error ? 'error' : result.cancelled ? 'cancelled' : 'success',
+    startedAt: null,
+    result,
+  }))
+  while (items.length < statementCount) {
+    items.push({ sql: '', phase: 'not_run', startedAt: null, result: null })
+  }
+  return items
 }
 
 // A run in progress, or what one left behind when the server did not name it: an error message,
-// or results that were not stored as a run (transient). `databaseName` is the database the run
-// was started on, shown in the history strip while it runs. `sql` is the statement the run is
-// executing (the first one when several were submitted) and `statementCount` how many there are,
-// which the results panel names while it runs. `halted` and `cancelled` ride with the transient
-// results (a saved run carries its own notices with its cached results). `cancelling` is set while
-// the cancel signal is on its way — the run itself is still in flight until its response lands.
+// or results that were not stored as a run (transient). `databaseName` is the database the run was
+// started on. `statements` is the live per-statement state while the run is in flight and its
+// terminal state once a transient run settles. `cancelling` is set while the cancel signal is on
+// its way — the run itself is still in flight until its response lands.
 export interface PendingRun {
   running: boolean
   cancelling: boolean
   error: string
   transient: StatementResult[] | null
-  halted: HaltNotice | null
-  cancelled: CancelNotice | null
+  statements: StatementItem[]
   databaseName: string
-  sql: string
-  statementCount: number
 }
 
 export const idlePending: PendingRun = {
@@ -151,23 +141,17 @@ export const idlePending: PendingRun = {
   cancelling: false,
   error: '',
   transient: null,
-  halted: null,
-  cancelled: null,
+  statements: [],
   databaseName: '',
-  sql: '',
-  statementCount: 0,
 }
 
-export const runningPending = (databaseName: string, sql: string, statementCount: number): PendingRun => ({
+export const runningPending = (databaseName: string, statements: string[]): PendingRun => ({
   running: true,
   cancelling: false,
   error: '',
   transient: null,
-  halted: null,
-  cancelled: null,
+  statements: initStatements(statements),
   databaseName,
-  sql,
-  statementCount,
 })
 
 // The cancel signal is in flight: the button says so, the run keeps running. A run that is not in
@@ -181,8 +165,6 @@ export type RunOutcome =
   | {
       run: NotebookRunSummary | null
       results: StatementResult[]
-      halted?: HaltNotice | null
-      cancelled?: CancelNotice | null
     }
   | { error: string }
 
@@ -203,8 +185,7 @@ export function settleRun(pending: PendingRun, outcome: RunOutcome): SettledRun 
       pending: {
         ...idlePending,
         transient: outcome.results,
-        halted: outcome.halted ?? null,
-        cancelled: outcome.cancelled ?? null,
+        statements: pending.statements,
       },
       run: null,
       results: outcome.results,

@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getMigrations } from '../../lib/migrations'
 import type { Env } from '../../types'
-import { bearer, callWorker, fakeEnv, postJson } from './fakes'
+import { batchBody, bearer, callWorker, callWorkerStream, fakeEnv, postJson } from './fakes'
 import { sqliteD1 } from './sqlite-d1'
 
 // Real SQLite for both the app database (the unprefixed schema_v1) and the queried database, so the
@@ -104,12 +104,12 @@ async function query(env: Env, body: Row, userId = MEMBER, role: 'admin' | 'memb
 }
 
 async function batch(env: Env, body: Row, userId = MEMBER) {
-  const res = await callWorker(
+  const { status, events } = await callWorkerStream(
     env,
     '/api/query/batch',
     postJson({ databaseId: 'db-1', ...body }, { headers: await bearer(env, userId) })
   )
-  return { status: res.status, body: (await res.json()) as Row & { results: Array<Row & { results: Row[] }> } }
+  return { status, body: batchBody(events) as unknown as Row & { results: Array<Row & { results: Row[] }> } }
 }
 
 async function call(

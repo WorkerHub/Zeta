@@ -31,7 +31,9 @@ interface ApiOptions {
   noSessionRetry?: boolean
 }
 
-async function apiFetch<T>(path: string, init: RequestInit = {}, opts: ApiOptions = {}): Promise<T> {
+// Sends an authenticated request, refreshing the session once on 401 and throwing ApiError on any
+// other failure. Returns the final Response so callers can read JSON or a stream.
+async function authorizedFetch(path: string, init: RequestInit = {}, opts: ApiOptions = {}): Promise<Response> {
   const token = getAccessToken()
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -53,8 +55,7 @@ async function apiFetch<T>(path: string, init: RequestInit = {}, opts: ApiOption
         const err = await retry.json().catch(() => ({}) as { error?: string })
         throw new ApiError((err as { error?: string }).error ?? retry.statusText, retry.status, err)
       }
-      if (retry.status === 204) return undefined as unknown as T
-      return retry.json() as Promise<T>
+      return retry
     }
     clearSession()
     window.location.href = '/login'
@@ -66,6 +67,11 @@ async function apiFetch<T>(path: string, init: RequestInit = {}, opts: ApiOption
     throw new ApiError((err as { error?: string }).error ?? res.statusText, res.status, err)
   }
 
+  return res
+}
+
+async function apiFetch<T>(path: string, init: RequestInit = {}, opts: ApiOptions = {}): Promise<T> {
+  const res = await authorizedFetch(path, init, opts)
   if (res.status === 204) {
     return undefined as unknown as T
   }
@@ -337,6 +343,37 @@ export const sparkHistoryApi = {
 
 // ── Query endpoints ───────────────────────────────────────────────────────────
 
+// One event of a streamed batch response (POST /api/query/batch, NDJSON).
+export type BatchEvent =
+  | { type: 'started'; statementCount: number; run_id?: string; seq?: number; executed_at?: number }
+  | { type: 'statement_started'; index: number }
+  | { type: 'statement_done'; index: number; result: StatementResult }
+  | { type: 'done'; halted: boolean; cancelled: boolean }
+  | { type: 'error'; message: string }
+
+// Reads an NDJSON response body into its events, one object per line.
+async function* readNdjson(stream: ReadableStream<Uint8Array>): AsyncGenerator<BatchEvent> {
+  const reader = stream.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+      for (const line of lines) {
+        if (line.trim()) yield JSON.parse(line) as BatchEvent
+      }
+    }
+    buffer += decoder.decode()
+    if (buffer.trim()) yield JSON.parse(buffer) as BatchEvent
+  } finally {
+    reader.releaseLock()
+  }
+}
+
 // Passing notebookId saves the run under that notebook; the response then names it
 // (run_id, its number seq, executed_at in milliseconds). A failed single statement carries them in
 // ApiError.body. The optional signal lets the caller cancel: it is a client-side fetch option and
@@ -377,11 +414,10 @@ export const queryApi = {
       seq?: number
       executed_at?: number
     }>('/query', { method: 'POST', body: JSON.stringify(body), signal }),
-  // A notebook's several statements in one request. A statement that fails stops the batch:
-  // `results` then holds only the statements that were attempted (the failing one included) and
-  // `halted` is true — the run reports how many never ran. Every statement ran when it is false
-  // or left out.
-  executeBatch: (
+  // A notebook's several statements in one request, streamed one statement at a time (NDJSON). A
+  // statement that fails stops the batch; the `done` event then carries `halted` and every statement
+  // after the failure never appears. The user's cancel stops it the same way, with `cancelled`.
+  executeBatch: async (
     body: {
       databaseId: string
       statements: string[]
@@ -392,21 +428,11 @@ export const queryApi = {
       profileId?: string
     },
     signal?: AbortSignal
-  ) =>
-    apiFetch<{
-      results: StatementResult[]
-      halted?: boolean
-      // The user cancelled the batch: the statement in flight is returned with `cancelled: true`
-      // (no error) and the statements after it never ran. left out or false = it ran to the end.
-      cancelled?: boolean
-      run_id?: string
-      seq?: number
-      executed_at?: number
-    }>('/query/batch', {
-      method: 'POST',
-      body: JSON.stringify(body),
-      signal,
-    }),
+  ) => {
+    const res = await authorizedFetch('/query/batch', { method: 'POST', body: JSON.stringify(body), signal })
+    if (!res.body) throw new ApiError('Streaming response has no body', 500)
+    return readNdjson(res.body)
+  },
   // Cancels an execution addressable by the id its request carried (`executionId`). The request
   // that is running is not aborted: it returns on its own, with `cancelled: true` once the worker
   // stops it. `cancelled: false` means the execution had already finished. 404 = unknown id, or

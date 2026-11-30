@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getMigrations } from '../../lib/migrations'
 import { sealSecret } from '../../lib/secrets'
 import type { Env } from '../../types'
-import { bearer, callWorker, fakeEnv, postJson } from './fakes'
+import { batchBody, bearer, callWorker, callWorkerStream, fakeEnv, postJson } from './fakes'
 import { sqliteD1 } from './sqlite-d1'
 
 // Opt-in live test for the batch's stop-at-first-error rule, against a real PostgreSQL server (the
@@ -43,19 +43,23 @@ describe.skipIf(!LIVE_URL)('batch stop-at-first-error against a live PostgreSQL 
   }, async () => {
     const env = await liveEnv()
     try {
-      const res = await post(env, '/api/query/batch', {
-        databaseId: 'pg1',
-        statements: [
-          `create table ${table} (id int)`,
-          `select * from ${table}_missing`,
-          `insert into ${table} values (1)`,
-        ],
-      })
-      expect(res.status).toBe(200)
-      const body = (await res.json()) as {
-        results: Array<{ sql: string; error?: string }>
-        halted?: boolean
-      }
+      const { status, events } = await callWorkerStream(
+        env,
+        '/api/query/batch',
+        postJson(
+          {
+            databaseId: 'pg1',
+            statements: [
+              `create table ${table} (id int)`,
+              `select * from ${table}_missing`,
+              `insert into ${table} values (1)`,
+            ],
+          },
+          { headers: await bearer(env, 'a1', 'admin') }
+        )
+      )
+      expect(status).toBe(200)
+      const body = batchBody(events)
       console.log(`[query-batch-live] results=${body.results.length} halted=${String(body.halted)}`)
       console.log(`[query-batch-live] failed statement: ${String(body.results[1]?.error)}`)
 

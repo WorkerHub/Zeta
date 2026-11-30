@@ -3,7 +3,7 @@ import { getMigrations } from '../../lib/migrations'
 import { sealSecret } from '../../lib/secrets'
 import { sparkSessionKey } from '../../lib/spark-profile'
 import type { Env } from '../../types'
-import { bearer, callWorker, fakeEnv, postJson } from './fakes'
+import { batchBody, bearer, callWorker, callWorkerStream, fakeEnv, postJson } from './fakes'
 import { sqliteD1 } from './sqlite-d1'
 
 // Cancellation on the query routes: the registry row, POST /api/query/cancel and the engine-side
@@ -262,7 +262,7 @@ describe('cancelling a PostgreSQL execution', () => {
     }
     pg.queue.push({ results: [{ n: 1 }] }, { results: [{ n: 2 }] })
 
-    const res = await callWorker(
+    const { status, events } = await callWorkerStream(
       env,
       '/api/query/batch',
       postJson(
@@ -271,12 +271,12 @@ describe('cancelling a PostgreSQL execution', () => {
       )
     )
 
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as { results: unknown[]; halted: boolean; cancelled: boolean }
-    expect(body.results).toHaveLength(1)
-    expect(body.cancelled).toBe(true)
+    expect(status).toBe(200)
+    const parsed = batchBody(events)
+    expect(parsed.results).toHaveLength(1)
+    expect(parsed.cancelled).toBe(true)
     // A cancellation is not a failure: halted stays false
-    expect(body.halted).toBe(false)
+    expect(parsed.halted).toBe(false)
     expect(pg.opened[0]!.runs.map((r) => r.sql)).toEqual(['SELECT 1'])
   })
 
@@ -287,7 +287,7 @@ describe('cancelling a PostgreSQL execution', () => {
     }
     pg.queue.push({ error: { message: 'canceling statement due to user request', kind: 'sql' } })
 
-    const res = await callWorker(
+    const { events } = await callWorkerStream(
       env,
       '/api/query/batch',
       postJson(
@@ -296,11 +296,7 @@ describe('cancelling a PostgreSQL execution', () => {
       )
     )
 
-    const body = (await res.json()) as {
-      results: Array<{ cancelled?: boolean; error?: string }>
-      halted: boolean
-      cancelled: boolean
-    }
+    const body = batchBody(events)
     expect(body.results).toHaveLength(1)
     expect(body.results[0]).toMatchObject({ cancelled: true })
     expect(body.results[0]!.error).toBeUndefined()
@@ -456,7 +452,7 @@ describe('cancelling a D1 execution (no kill channel)', () => {
       })
     )
 
-    const res = await callWorker(
+    const { status, events } = await callWorkerStream(
       env,
       '/api/query/batch',
       postJson(
@@ -465,14 +461,8 @@ describe('cancelling a D1 execution (no kill channel)', () => {
       )
     )
 
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as {
-      results: Array<{ results?: unknown[]; cancelled?: boolean }>
-      cancelled: boolean
-      halted: boolean
-      run_id: string
-      seq: number
-    }
+    expect(status).toBe(200)
+    const body = batchBody(events)
     // Only Cloudflare saw a statement; the second one never ran
     expect(calls).toBe(1)
     expect(body.results).toHaveLength(1)

@@ -137,9 +137,14 @@ export function fakeEnv(overrides: Partial<Env> = {}): Env {
   } as Env
 }
 
-// Sends a request through the real Worker entry point and waits for waitUntil() work.
-// `path` may also be an absolute URL (e.g. to send it over https).
-export async function callWorker(env: Env, path: string, init?: RequestInit): Promise<Response> {
+// Sends a request through the real Worker entry point. `flush` settles the waitUntil() work the
+// request registered; for a streaming response that work is registered while the body is read, so
+// callers that read the body must flush afterwards (see callWorkerStream).
+async function dispatch(
+  env: Env,
+  path: string,
+  init?: RequestInit
+): Promise<{ response: Response; flush: () => Promise<void> }> {
   const { default: worker } = await import('../../index')
   const pending: Promise<unknown>[] = []
   const ctx = {
@@ -154,8 +159,75 @@ export async function callWorker(env: Env, path: string, init?: RequestInit): Pr
     env,
     ctx as never
   )
-  await Promise.allSettled(pending)
-  return res as unknown as Response
+  return {
+    response: res as unknown as Response,
+    flush: async () => {
+      await Promise.allSettled(pending)
+    },
+  }
+}
+
+// Sends a request and waits for waitUntil() work, without reading the response body (JSON callers).
+// `path` may also be an absolute URL (e.g. to send it over https).
+export async function callWorker(env: Env, path: string, init?: RequestInit): Promise<Response> {
+  const { response, flush } = await dispatch(env, path, init)
+  await flush()
+  return response
+}
+
+// The parsed events of a streaming batch response: one object per line, in order.
+export interface BatchEvent {
+  type: 'started' | 'statement_started' | 'statement_done' | 'done' | 'error'
+  index?: number
+  statementCount?: number
+  result?: Record<string, unknown>
+  halted?: boolean
+  cancelled?: boolean
+  message?: string
+  run_id?: string
+  seq?: number
+  executed_at?: number
+}
+
+// Sends a streaming request, reads the body to completion (running the worker's stream), then waits
+// for its waitUntil() work. Returns the status and the parsed NDJSON events.
+export async function callWorkerStream(
+  env: Env,
+  path: string,
+  init?: RequestInit
+): Promise<{ status: number; events: BatchEvent[] }> {
+  const { response, flush } = await dispatch(env, path, init)
+  const text = await response.text()
+  await flush()
+  return {
+    status: response.status,
+    events: text
+      .split('\n')
+      .filter((line) => line.trim())
+      .map((line) => JSON.parse(line) as BatchEvent),
+  }
+}
+
+// Reconstructs the JSON body the batch endpoint used to return from the stream's events, so the
+// tests that asserted on that shape keep working unchanged.
+export function batchBody(events: BatchEvent[]): {
+  results: Array<Record<string, unknown>>
+  halted: boolean
+  cancelled: boolean
+  run_id?: string
+  seq?: number
+  executed_at?: number
+} {
+  const started = events.find((e) => e.type === 'started')
+  const done = events.find((e) => e.type === 'done')
+  return {
+    results: events.filter((e) => e.type === 'statement_done').map((e) => e.result as Record<string, unknown>),
+    halted: done?.halted ?? false,
+    cancelled: done?.cancelled ?? false,
+    ...(started?.run_id !== undefined ? { run_id: started.run_id } : {}),
+    ...(started?.seq !== undefined ? { seq: started.seq } : {}),
+    ...(started?.executed_at !== undefined ? { executed_at: started.executed_at } : {}),
+  }
 }
 
 export const postJson = (body: unknown, extra: RequestInit = {}): RequestInit => ({

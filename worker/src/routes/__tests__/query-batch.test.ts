@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Env } from '../../types'
-import { bearer, callWorker, fakeD1, fakeEnv, postJson } from './fakes'
+import { batchBody, bearer, callWorkerStream, fakeD1, fakeEnv, postJson } from './fakes'
 
 // POST /api/query/batch stops at the first failure: a statement rejected before it runs (MySQL
 // translation error, permission check, application-database guardrail) or one that fails while
@@ -60,12 +60,12 @@ async function batch(
   userId = 'u1',
   role: 'admin' | 'member' = 'member'
 ): Promise<{ status: number; body: { results: Array<{ sql: string; error?: string }>; halted?: boolean } }> {
-  const res = await callWorker(
+  const { status, events } = await callWorkerStream(
     env,
     '/api/query/batch',
     postJson({ databaseId: 'db1', statements }, { headers: await bearer(env, userId, role) })
   )
-  return { status: res.status, body: (await res.json()) as never }
+  return { status, body: batchBody(events) as never }
 }
 
 describe('batch execution stops at the first failure', () => {
@@ -152,5 +152,35 @@ describe('batch execution that runs to the end', () => {
 
     expect(body.results.map((r) => r.sql)).toEqual(['SELECT 1', 'SELECT 2'])
     expect(body.halted).toBe(false)
+  })
+})
+
+describe('the streamed batch events', () => {
+  it('emit statement boundaries in order and stop at the first failure', async () => {
+    const env = batchEnv()
+    const fetchMock = fetchScript(d1Ok(1), d1Error('no such table: t'), d1Ok(3))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { events } = await callWorkerStream(
+      env,
+      '/api/query/batch',
+      postJson(
+        { databaseId: 'db1', statements: ['SELECT 1', 'SELECT * FROM t', 'SELECT 3'] },
+        { headers: await bearer(env, 'u1', 'member') }
+      )
+    )
+
+    expect(events.map((e) => e.type)).toEqual([
+      'started',
+      'statement_started',
+      'statement_done',
+      'statement_started',
+      'statement_done',
+      'done',
+    ])
+    expect(events.find((e) => e.type === 'done')).toMatchObject({ halted: true, cancelled: false })
+    expect(events.filter((e) => e.type === 'statement_started')).toHaveLength(2)
+    // The third statement never ran: it got no event and the fetch stub saw only two calls
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })

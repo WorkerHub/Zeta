@@ -3,7 +3,7 @@ import { getMigrations } from '../../lib/migrations'
 import { sealSecret } from '../../lib/secrets'
 import type { Permission } from '../../lib/sql-guard'
 import type { Env } from '../../types'
-import { bearer, callWorker, fakeEnv, postJson } from './fakes'
+import { batchBody, bearer, callWorker, callWorkerStream, fakeEnv, postJson } from './fakes'
 import { sqliteD1 } from './sqlite-d1'
 
 // SparkSQL targets on the query routes. The executor is replaced by a scripted session, so these
@@ -105,6 +105,11 @@ async function sparkEnv(
 
 const post = (env: Env, path: string, body: unknown, headers: Record<string, string>) =>
   callWorker(env, path, postJson(body, { headers }))
+
+const postBatch = async (env: Env, body: unknown, headers: Record<string, string>) => {
+  const { status, events } = await callWorkerStream(env, '/api/query/batch', postJson(body, { headers }))
+  return { status, body: batchBody(events) }
+}
 
 const countRows = (app: ReturnType<typeof sqliteD1>, table: string): number => {
   const rows = app.sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).all() as Array<{ n: number }>
@@ -290,14 +295,12 @@ describe('query a SparkSQL target', () => {
   it('leaves a batch statement error as plain text, with no code', async () => {
     const { env } = await sparkEnv()
     spark.queue.push({ results: [{ n: 1 }] }, { error: { message: 'boom', kind: 'sql', code: 'spark_sql' } })
-    const res = await post(
+    const { status, body } = await postBatch(
       env,
-      '/api/query/batch',
       { databaseId: 'sp1', statements: ['SELECT 1', 'SELECT * FROM nope'] },
       await bearer(env, 'a1', 'admin')
     )
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as { results: Array<{ error?: string; code?: string }> }
+    expect(status).toBe(200)
     expect(body.results[0]!.error).toBeUndefined()
     expect(body.results[1]!.error).toBe('boom')
     expect(body.results[1]!.code).toBeUndefined()
@@ -312,14 +315,12 @@ describe('query a SparkSQL target', () => {
     spark.queue.push({
       error: { message: 'x', kind: 'profile', code: 'invalid_key', detail: { key: 'spark.sql.nope' } },
     })
-    const res = await post(
+    const { status, body } = await postBatch(
       env,
-      '/api/query/batch',
       { databaseId: 'sp1', statements: ['SELECT 1'] },
       await bearer(env, 'u1')
     )
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as { results: Array<Record<string, unknown>> }
+    expect(status).toBe(200)
     expect(body.results[0]).toMatchObject({ error: 'x', code: 'invalid_key', key: 'spark.sql.nope' })
   })
 
@@ -328,14 +329,12 @@ describe('query a SparkSQL target', () => {
     spark.queue.push({
       error: { message: 'x', kind: 'context', code: 'context_draining', detail: { inflight: 3 } },
     })
-    const res = await post(
+    const { status, body } = await postBatch(
       env,
-      '/api/query/batch',
       { databaseId: 'sp1', statements: ['SELECT 1'] },
       await bearer(env, 'u1')
     )
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as { results: Array<Record<string, unknown>> }
+    expect(status).toBe(200)
     expect(body.results[0]).toMatchObject({ error: 'x', code: 'context_draining', inflight: 3 })
   })
 

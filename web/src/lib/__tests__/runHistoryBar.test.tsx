@@ -44,20 +44,17 @@ const run = (id: string, seq: number, sql = 'SELECT 1'): NotebookRunSummary => (
 
 const runs = [run('run-3', 3), run('run-2', 2), run('run-1', 1)]
 
-function render(props: { running?: boolean; selected?: NotebookRunSummary | null; list?: NotebookRunSummary[] } = {}) {
+function render(props: { selected?: NotebookRunSummary | null; list?: NotebookRunSummary[] } = {}) {
   return renderToStaticMarkup(
     <RunHistoryBar
       runs={props.list ?? runs}
       selected={props.selected === undefined ? runs[0]! : props.selected}
-      running={props.running ?? false}
-      runningDatabaseName={props.running ? 'analytics' : ''}
       hasMore={false}
       loading={false}
       loadError={false}
       onSelect={noop}
       onLoadMore={noop}
       onDelete={noop}
-      onCancelRun={noop}
     />
   )
 }
@@ -81,20 +78,6 @@ describe('RunHistoryBar strip styling hooks', () => {
     const html = render()
     expect(wrappers(html).filter((w) => w.includes('run-tab-accent'))).toHaveLength(1)
     expect(wrappers(html)[0]).toContain('run-tab-accent')
-  })
-
-  it('marks the run in flight the same way, and only that one', () => {
-    const html = render({ running: true })
-    expect(
-      wrappers(html)
-        .slice(0, 2)
-        .every((w) => w.includes('run-tab-accent'))
-    ).toBe(true)
-    expect(
-      wrappers(html)
-        .slice(2)
-        .some((w) => w.includes('run-tab-accent'))
-    ).toBe(false)
   })
 
   it('marks nothing but the saved runs when the notebook has no selection', () => {

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getMigrations } from '../../lib/migrations'
 import { sealSecret } from '../../lib/secrets'
 import type { Env } from '../../types'
-import { bearer, callWorker, fakeEnv, postJson } from './fakes'
+import { batchBody, bearer, callWorker, fakeEnv, postJson } from './fakes'
 import { sqliteD1 } from './sqlite-d1'
 
 // Opt-in live test for cancellation against a real TiDB Cloud Starter instance (the team's
@@ -65,11 +65,13 @@ describe.skipIf(!LIVE_URL)('TiDB cancellation against a live instance', () => {
     const elapsed = Date.now() - started
     console.log(`[mysql-cancel-live] batch answered after ${elapsed} ms for a 4 s statement`)
     expect(res.status).toBe(200)
-    const body = (await res.json()) as {
-      results: Array<{ sql?: string; results?: unknown[]; cancelled?: boolean }>
-      cancelled: boolean
-      halted: boolean
-    }
+    // The batch endpoint streams NDJSON: read the body to completion (the cancel already landed)
+    // and reconstruct the body the old JSON endpoint returned.
+    const events = (await res.text())
+      .split('\n')
+      .filter((line) => line.trim())
+      .map((line) => JSON.parse(line) as Parameters<typeof batchBody>[0][number])
+    const body = batchBody(events)
     // The first statement reached the server and ran to completion (there is no kill here), the
     // second never started
     expect(body.results).toHaveLength(1)

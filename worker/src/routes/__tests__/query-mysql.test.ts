@@ -3,7 +3,7 @@ import { getMigrations } from '../../lib/migrations'
 import { sealSecret } from '../../lib/secrets'
 import type { Permission } from '../../lib/sql-guard'
 import type { Env } from '../../types'
-import { bearer, callWorker, fakeEnv, postJson } from './fakes'
+import { batchBody, bearer, callWorker, callWorkerStream, fakeEnv, postJson } from './fakes'
 import { sqliteD1 } from './sqlite-d1'
 
 // MySQL (TiDB Cloud Starter) targets on the query routes. The executor is replaced by a scripted
@@ -92,6 +92,11 @@ async function myEnv(storedPermission: Permission = 'read'): Promise<Env> {
 const post = (env: Env, path: string, body: unknown, headers: Record<string, string>) =>
   callWorker(env, path, postJson(body, { headers }))
 
+const postBatch = async (env: Env, body: unknown, headers: Record<string, string>) => {
+  const { status, events } = await callWorkerStream(env, '/api/query/batch', postJson(body, { headers }))
+  return { status, body: batchBody(events) }
+}
+
 describe('query a MySQL target', () => {
   it('decrypts and re-normalises the stored connection, runs the read and closes the session', async () => {
     const env = await myEnv('read')
@@ -119,19 +124,13 @@ describe('query a MySQL target', () => {
     }
     my.queue.push({ results: [{ n: 1 }] }, { results: [{ n: 2 }] })
 
-    const res = await post(
+    const { status, body } = await postBatch(
       env,
-      '/api/query/batch',
       { databaseId: 'my1', statements: ['SELECT 1', 'SELECT 2'], executionId },
       await bearer(env, 'u1')
     )
 
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as {
-      results: Array<{ results?: unknown[]; cancelled?: boolean }>
-      cancelled: boolean
-      halted: boolean
-    }
+    expect(status).toBe(200)
     // The statement that was already running completed and its rows are real
     expect(body.results).toHaveLength(1)
     expect(body.results[0]).toMatchObject({ results: [{ n: 1 }] })
@@ -180,14 +179,12 @@ describe('query a MySQL target', () => {
   it('reuses one driver connection for a batch, in statement order, and closes it once', async () => {
     const env = await myEnv()
     my.queue.push({ results: [{ n: 1 }] }, { results: [{ n: 2 }] }, { results: [{ n: 3 }] })
-    const res = await post(
+    const { status, body } = await postBatch(
       env,
-      '/api/query/batch',
       { databaseId: 'my1', statements: ['SELECT 1', 'SELECT 2', 'SELECT 3'] },
       await bearer(env, 'a1', 'admin')
     )
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as { results: Array<{ results: unknown[] }>; halted?: boolean }
+    expect(status).toBe(200)
     expect(body.results.map((r) => r.results)).toEqual([[{ n: 1 }], [{ n: 2 }], [{ n: 3 }]])
     expect(body.halted).toBe(false)
     expect(my.opened).toHaveLength(1)
@@ -202,14 +199,12 @@ describe('query a MySQL target', () => {
       { error: { message: "Error 1146 (42S02): Table 'zeta.t' doesn't exist", kind: 'sql' } },
       { results: [{ n: 3 }] }
     )
-    const res = await post(
+    const { status, body } = await postBatch(
       env,
-      '/api/query/batch',
       { databaseId: 'my1', statements: ['SELECT 1', 'SELECT * FROM t', 'SELECT 3'] },
       await bearer(env, 'a1', 'admin')
     )
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as { results: Array<{ error?: string; results: unknown[] }>; halted?: boolean }
+    expect(status).toBe(200)
     expect(body.results).toHaveLength(2)
     expect(body.results[1]!.error).toContain('1146')
     expect(body.halted).toBe(true)
@@ -278,9 +273,8 @@ describe('query a MySQL target', () => {
     // Trimmed before it reaches the executor
     expect(my.opened[0]!.sessionDatabase).toBe('analytics')
 
-    const batch = await post(
+    const batch = await postBatch(
       env,
-      '/api/query/batch',
       { databaseId: 'my1', statements: ['SELECT 1', 'SELECT 2'], sessionDatabase: 'analytics' },
       await bearer(env, 'u1')
     )

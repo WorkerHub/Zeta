@@ -687,6 +687,8 @@ query.post('/batch', async (c) => {
   if (body.statements.length > 100) {
     return c.json({ error: 'Maximum 100 statements per batch' }, 400)
   }
+  // Captured once the body is known to be valid, so the stream's closure sees a narrowed value.
+  const statements = body.statements
 
   // Checked before any lookup, exactly like the single-statement path.
   const resolvedExecution = resolveExecutionId(body.executionId)
@@ -781,158 +783,200 @@ query.post('/batch', async (c) => {
     return openExecutorError(c, err)
   }
 
-  let cancelled = false
-  let failed = false
-  try {
-    // Run the statements in order and stop at the first failure, or at the first cancellation: a
-    // statement that is rejected before it runs, or that fails while running, ends the batch with its
-    // own result kept. Nothing after it runs — the remaining SQL usually depends on what just failed,
-    // and continuing would act on a half-finished notebook. `halted` reports an early stop caused by a
-    // failure, `cancelled` one caused by POST /api/query/cancel; a batch that runs to the end answers
-    // both false. A cancelled statement carries no `error`, so the two never overlap.
-    const results: RunStatement[] = []
-    let halted = false
-    // The statements the request asked to run, counted up front: a halted batch saves fewer
-    // statements than this, and the difference is what the failure skipped (the client reports it as
-    // "n more statements not run"). Blank lines never run, so they are not counted.
-    const statementCount = body.statements.filter((x) => x.trim()).length
+  // The saved run's identity is fixed before anything runs: `seq` came from reserveRunSeq, and the
+  // id is generated now so the stream names it from its first event.
+  const saved = notebook && notebook.seq != null ? { runId: uuid(), notebookId: notebook.id, seq: notebook.seq } : null
 
-    for (const rawSql of body.statements) {
-      const sql = rawSql.trim()
-      if (!sql) continue
+  // The batch streams one JSON event per line. Events:
+  //   started            — the executor opened, the batch is about to run (names the saved run).
+  //   statement_started  — one statement is about to run (`index` = 0-based non-blank position).
+  //   statement_done     — one statement finished (success / error / cancelled).
+  //   done               — the batch finished (halted / cancelled flags).
+  // The engine and the execution registration are released after the stream closes.
+  const encoder = new TextEncoder()
+  const send = (controller: ReadableStreamDefaultController<Uint8Array>, event: unknown) => {
+    controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
+  }
 
-      // The statement boundary is where a cancellation takes effect for every engine: what has not
-      // started yet never will, and gets no entry — exactly like the statements a halt skips.
-      if (execution && (await cancelRequested(c.env, execution))) {
-        cancelled = true
-        break
-      }
-
-      const { sql: runSql, error: translateError } = translate(sql, dialect)
-      if (translateError) {
-        results.push({ sql, results: [], duration_ms: 0, error: translateError })
-        halted = true
-        break
-      }
-
-      const kind = classifySql(runSql, dialect)
-      const denied = checkSqlAccess(kind, permission)
-      if (denied) {
-        results.push({ sql, results: [], duration_ms: 0, error: denied })
-        halted = true
-        break
-      }
-      const appDbDenied = appDbStatementError(c.env, db, kind, runSql)
-      if (appDbDenied) {
-        results.push({ sql, results: [], duration_ms: 0, error: appDbDenied })
-        halted = true
-        break
-      }
-
-      const start = Date.now()
-      let stmtResult: Record<string, unknown>[] = []
-      let changes: number | undefined
-      let errorMsg: string | undefined
-      let errorCode: SparkErrorCode | undefined
-      let errorDetail: Record<string, unknown> | undefined
-      let truncated = false
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let cancelled = false
+      let failed = false
+      const results: RunStatement[] = []
+      let halted = false
+      // The statements the request asked to run, counted up front: a halted batch saves fewer
+      // statements than this, and the difference is what the failure skipped (the client reports it
+      // as the statements it never ran). Blank lines never run, so they are not counted.
+      const statementCount = statements.filter((x) => x.trim()).length
 
       try {
-        const executed = await executor.run(runSql, kind)
-        stmtResult = executed.results
-        changes = executed.changes
-        truncated = executed.truncated
-      } catch (err) {
-        // Same reasoning as the single-statement path: the registry row decides whether this was a
-        // cancellation or a failure, never the engine's message.
-        if (execution && (await cancelRequested(c.env, execution))) cancelled = true
-        else {
-          const mapped = resolveExecError(c, err)
-          errorMsg = mapped.message
-          // Only the new state codes (a rejected profile key, a draining/restarting/rebuilt
-          // environment) ride along on a batch entry; a SQL error stays plain text, as before.
-          if (
-            mapped.code === 'startup_key_in_profile' ||
-            mapped.code === 'invalid_key' ||
-            mapped.code === 'context_draining' ||
-            mapped.code === 'context_restarting' ||
-            mapped.code === 'context_rebuilt'
-          ) {
-            errorCode = mapped.code
-            errorDetail = mapped.detail
+        send(controller, {
+          type: 'started',
+          statementCount,
+          ...(saved ? { run_id: saved.runId, seq: saved.seq, executed_at: executedAt } : {}),
+        })
+
+        let index = 0
+        for (const rawSql of statements) {
+          const sql = rawSql.trim()
+          if (!sql) continue
+
+          // The statement boundary is where a cancellation takes effect for every engine: what has
+          // not started yet never will, and gets no event — exactly like the statements a halt skips.
+          if (execution && (await cancelRequested(c.env, execution))) {
+            cancelled = true
+            break
+          }
+
+          send(controller, { type: 'statement_started', index })
+
+          const { sql: runSql, error: translateError } = translate(sql, dialect)
+          if (translateError) {
+            const entry: RunStatement = { sql, results: [], duration_ms: 0, error: translateError }
+            results.push(entry)
+            send(controller, { type: 'statement_done', index, result: entry })
+            halted = true
+            failed = true
+            break
+          }
+
+          const kind = classifySql(runSql, dialect)
+          const denied = checkSqlAccess(kind, permission)
+          if (denied) {
+            const entry: RunStatement = { sql, results: [], duration_ms: 0, error: denied }
+            results.push(entry)
+            send(controller, { type: 'statement_done', index, result: entry })
+            halted = true
+            failed = true
+            break
+          }
+          const appDbDenied = appDbStatementError(c.env, db, kind, runSql)
+          if (appDbDenied) {
+            const entry: RunStatement = { sql, results: [], duration_ms: 0, error: appDbDenied }
+            results.push(entry)
+            send(controller, { type: 'statement_done', index, result: entry })
+            halted = true
+            failed = true
+            break
+          }
+
+          const start = Date.now()
+          let stmtResult: Record<string, unknown>[] = []
+          let changes: number | undefined
+          let errorMsg: string | undefined
+          let errorCode: SparkErrorCode | undefined
+          let errorDetail: Record<string, unknown> | undefined
+          let truncated = false
+
+          try {
+            const executed = await executor.run(runSql, kind)
+            stmtResult = executed.results
+            changes = executed.changes
+            truncated = executed.truncated
+          } catch (err) {
+            // Same reasoning as the single-statement path: the registry row decides whether this was a
+            // cancellation or a failure, never the engine's message.
+            if (execution && (await cancelRequested(c.env, execution))) cancelled = true
+            else {
+              const mapped = resolveExecError(c, err)
+              errorMsg = mapped.message
+              // Only the new state codes (a rejected profile key, a draining/restarting/rebuilt
+              // environment) ride along on a batch entry; a SQL error stays plain text, as before.
+              if (
+                mapped.code === 'startup_key_in_profile' ||
+                mapped.code === 'invalid_key' ||
+                mapped.code === 'context_draining' ||
+                mapped.code === 'context_restarting' ||
+                mapped.code === 'context_rebuilt'
+              ) {
+                errorCode = mapped.code
+                errorDetail = mapped.detail
+              }
+            }
+          }
+
+          const duration = Date.now() - start
+          const rowCount = errorMsg ? 0 : changes !== undefined ? changes : stmtResult.length
+
+          // Save to history (non-blocking)
+          c.executionCtx.waitUntil(
+            c.env.DB.prepare(
+              `INSERT INTO ${T.query_history} (id, user_id, database_id, sql, duration_ms, row_count, error, executed_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`
+            )
+              .bind(uuid(), userId, db.id, sql, duration, rowCount, errorMsg ?? null, now())
+              .run()
+          )
+
+          const entry = { sql, results: stmtResult, duration_ms: duration } as RunStatement & {
+            code?: SparkErrorCode
+            key?: string
+            inflight?: number
+            epoch?: number
+          }
+          if (changes !== undefined) entry.changes = changes
+          if (errorMsg) entry.error = errorMsg
+          if (errorCode) entry.code = errorCode
+          if (errorDetail) Object.assign(entry, errorDetail)
+          if (truncated) entry.truncated = true
+          if (cancelled) entry.cancelled = true
+          results.push(entry)
+          send(controller, { type: 'statement_done', index, result: entry })
+          index += 1
+
+          // A cancelled statement is the batch's last entry, like a failing one.
+          if (cancelled) break
+
+          // The statement failed: its result (with the error) is the batch's last entry.
+          if (errorMsg) {
+            halted = true
+            failed = true
+            break
           }
         }
+
+        // Save the run under its notebook (non-blocking)
+        if (saved) {
+          c.executionCtx.waitUntil(
+            saveRun(c.env, {
+              id: saved.runId,
+              seq: saved.seq,
+              notebookId: saved.notebookId,
+              userId,
+              databaseId: db.id,
+              sql: results.map((r) => r.sql).join(';\n'),
+              statements: results,
+              statementCount,
+              halted,
+              cancelled,
+              durationMs: Date.now() - executedAt,
+              executedAt,
+            })
+          )
+        }
+
+        send(controller, { type: 'done', halted, cancelled })
+        controller.close()
+      } catch (err) {
+        // An unexpected failure mid-stream: report it and close; the registry and engine are released
+        // below. The client treats an `error` event as a whole-run failure.
+        try {
+          send(controller, { type: 'error', message: err instanceof Error ? err.message : String(err) })
+        } catch {
+          // The reader may already be gone — nothing left to report to.
+        }
+        controller.close()
+      } finally {
+        await executor.close()
+        if (execution) {
+          await finishExecution(c.env, execution, cancelled ? 'cancelled' : failed ? 'error' : 'ok')
+        }
       }
+    },
+  })
 
-      const duration = Date.now() - start
-      const rowCount = errorMsg ? 0 : changes !== undefined ? changes : stmtResult.length
-
-      // Save to history (non-blocking)
-      c.executionCtx.waitUntil(
-        c.env.DB.prepare(
-          `INSERT INTO ${T.query_history} (id, user_id, database_id, sql, duration_ms, row_count, error, executed_at)
-           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`
-        )
-          .bind(uuid(), userId, db.id, sql, duration, rowCount, errorMsg ?? null, now())
-          .run()
-      )
-
-      const entry = { sql, results: stmtResult, duration_ms: duration } as RunStatement & {
-        code?: SparkErrorCode
-        key?: string
-        inflight?: number
-        epoch?: number
-      }
-      if (changes !== undefined) entry.changes = changes
-      if (errorMsg) entry.error = errorMsg
-      if (errorCode) entry.code = errorCode
-      if (errorDetail) Object.assign(entry, errorDetail)
-      if (truncated) entry.truncated = true
-      if (cancelled) entry.cancelled = true
-      results.push(entry)
-
-      // A cancelled statement is the batch's last entry, like a failing one.
-      if (cancelled) break
-
-      // The statement failed: its result (with the error) is the batch's last entry.
-      if (errorMsg) {
-        halted = true
-        failed = true
-        break
-      }
-    }
-
-    // Save the run under its notebook (non-blocking)
-    if (notebook?.seq != null) {
-      const runId = uuid()
-      c.executionCtx.waitUntil(
-        saveRun(c.env, {
-          id: runId,
-          seq: notebook.seq,
-          notebookId: notebook.id,
-          userId,
-          databaseId: db.id,
-          sql: results.map((r) => r.sql).join(';\n'),
-          statements: results,
-          statementCount,
-          halted,
-          cancelled,
-          durationMs: Date.now() - executedAt,
-          executedAt,
-        })
-      )
-      return c.json({ results, halted, cancelled, run_id: runId, executed_at: executedAt, seq: notebook.seq })
-    }
-
-    return c.json({ results, halted, cancelled })
-  } finally {
-    await executor.close()
-    if (execution) {
-      await finishExecution(c.env, execution, cancelled ? 'cancelled' : failed ? 'error' : 'ok')
-    }
-  }
+  return new Response(stream, { headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8' } })
 })
-
 // ── POST /api/query/cancel ────────────────────────────────────────────────────
 
 // Stops an execution that is still running. Only the person who started it can cancel it — the
