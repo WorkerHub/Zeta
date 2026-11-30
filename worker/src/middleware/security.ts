@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from 'hono'
 import type { Env, Variables } from '../types'
+import { SPARK_WORKER_MOUNT } from '../lib/spark-worker-link'
 
 // Secure whenever the app is configured for HTTPS *or* this request actually arrived over HTTPS,
 // so a mistyped http:// APP_URL behind TLS cannot strip the refresh cookie's Secure flag or HSTS.
@@ -12,7 +13,11 @@ export const securityHeaders: MiddlewareHandler<{ Bindings: Env; Variables: Vari
   c.header('X-Content-Type-Options', 'nosniff')
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin')
   c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
-  if (c.req.path.startsWith('/spark-ui') || c.req.path.startsWith('/spark-history')) {
+  if (
+    c.req.path.startsWith('/spark-ui') ||
+    c.req.path.startsWith('/spark-history') ||
+    c.req.path.startsWith(SPARK_WORKER_MOUNT)
+  ) {
     c.header('X-Frame-Options', 'SAMEORIGIN')
     c.header(
       'Content-Security-Policy',

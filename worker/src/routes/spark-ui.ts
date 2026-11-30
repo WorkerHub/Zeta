@@ -1,9 +1,10 @@
 import { type Context, Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { createSparkUiSessionToken, verifySparkUiSessionToken } from '../lib/auth'
+import { createSparkUiSessionToken, createWorkerUiSessionToken, verifySparkUiSessionToken } from '../lib/auth'
 import { tables } from '../lib/db'
 import { openSecret } from '../lib/secrets'
 import { normalizeSparkAccess } from '../lib/spark-access'
+import { rewriteSparkWorkerLink, SPARK_WORKER_MOUNT, SPARK_WORKER_SESSION_COOKIE } from '../lib/spark-worker-link'
 import { requireAuth } from '../middleware/auth'
 import { isSecure } from '../middleware/security'
 import type { DatabaseRow, Env, Variables } from '../types'
@@ -21,6 +22,8 @@ function stripSparkUiProxySegment(path: string): string {
 }
 
 export function rewriteSparkUiLocation(location: string, uiUrl: string, requestUrl?: string): string {
+  const workerLink = rewriteSparkWorkerLink(location)
+  if (workerLink) return workerLink
   try {
     const locUrl = new URL(location)
     const targetUrl = new URL(uiUrl)
@@ -83,6 +86,8 @@ export function rewriteSparkUiLocation(location: string, uiUrl: string, requestU
 export function rewriteSparkUiUrl(val: string, uiUrl: string, _requestUrl?: string): string {
   if (!val || typeof val !== 'string') return val
   const trimmed = val.trim()
+  const workerLink = rewriteSparkWorkerLink(trimmed)
+  if (workerLink) return workerLink
   if (
     !trimmed ||
     trimmed.startsWith('#') ||
@@ -287,6 +292,20 @@ async function setSparkUiSessionCookie(
   const secure = isSecure(c)
   const flags = `HttpOnly; Path=/spark-ui; Max-Age=86400; SameSite=Lax${secure ? '; Secure' : ''}`
   c.header('Set-Cookie', `spark_ui_session=${sessionToken}; ${flags}`)
+
+  // The Spark UI page emits executor log links that point at the Worker UI. Establish the Worker UI
+  // session cookie now (same data source, scoped to /spark-worker) so a later click on those links
+  // is already authenticated — a bare <a href> navigation cannot carry the ?db= first-hit bearer.
+  const workerSessionToken = await createWorkerUiSessionToken(
+    {
+      userId: c.get('userId'),
+      role: c.get('userRole'),
+      databaseId,
+    },
+    c.env
+  )
+  const workerFlags = `HttpOnly; Path=${SPARK_WORKER_MOUNT}; Max-Age=86400; SameSite=Lax${secure ? '; Secure' : ''}`
+  c.header('Set-Cookie', `${SPARK_WORKER_SESSION_COOKIE}=${workerSessionToken}; ${workerFlags}`, { append: true })
 }
 
 export const sparkUiApi = new Hono<{ Bindings: Env; Variables: Variables }>()
