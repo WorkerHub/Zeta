@@ -1,13 +1,16 @@
 import { AlertCircle, ChevronDown, Info, Loader2, Play } from 'lucide-react'
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import KeyValueEditor from '../components/KeyValueEditor'
 import { useLivyBatches } from '../hooks/useLivyBatches'
 import { useLocale } from '../hooks/useLocale'
-import { livyApi } from '../lib/api'
+import { ApiError, jarsApi, livyApi } from '../lib/api'
+import { formatBytes } from '../lib/format'
+import { fileSha256, MAX_JAR_BYTES, putToUploadUrl } from '../lib/jar-upload'
 import { rowsToEntries } from '../lib/spark-instance'
 import { EXECUTOR_MEMORY_LIMIT, parseCsvList, parseSparkMemory, RESERVED_CONF_KEYS } from '../lib/spark-jobs'
-import type { ProfileEntry } from '../types'
+import { formatTtl } from '../lib/time'
+import type { JarUploadSummary, ProfileEntry } from '../types'
 
 function SectionToggle({ label, open, onToggle }: { label: string; open: boolean; onToggle: () => void }) {
   return (
@@ -25,14 +28,23 @@ function SectionToggle({ label, open, onToggle }: { label: string; open: boolean
 export default function SparkJobSubmitPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { t } = useLocale()
+  const { locale, t } = useLocale()
   const { hasActive } = useLivyBatches(id)
 
   // 基本区
-  const [jarSourceType, setJarSourceType] = useState<'url' | 'file'>('url')
+  const [jarSourceType, setJarSourceType] = useState<'url' | 'file' | 'upload'>('url')
   const [file, setFile] = useState('')
   const [className, setClassName] = useState('')
   const [args, setArgs] = useState('')
+
+  // 本地上传区
+  const [uploadRecordId, setUploadRecordId] = useState<string | null>(null)
+  const [uploadFileName, setUploadFileName] = useState<string | null>(null)
+  const [uploadPhase, setUploadPhase] = useState<'idle' | 'hashing' | 'uploading' | 'ready'>('idle')
+  const [uploadProgress, setUploadProgress] = useState(0)
+  const [uploadError, setUploadError] = useState('')
+  const [recentUploads, setRecentUploads] = useState<JarUploadSummary[]>([])
+  const [recentLoading, setRecentLoading] = useState(false)
 
   // 依赖文件区
   const [jars, setJars] = useState('')
@@ -59,6 +71,29 @@ export default function SparkJobSubmitPage() {
   const executorOverLimit =
     executorValue !== null && EXECUTOR_MEMORY_LIMIT !== null && executorValue > EXECUTOR_MEMORY_LIMIT
 
+  // 并发守卫：快速重选文件/刷新列表时丢弃过期异步链路的写状态，避免旧结果覆盖新选择。
+  const pickSeqRef = useRef(0)
+  const recentSeqRef = useRef(0)
+
+  const loadRecentUploads = useCallback(async () => {
+    const seq = ++recentSeqRef.current
+    setRecentLoading(true)
+    try {
+      const res = await jarsApi.listUploads()
+      if (recentSeqRef.current !== seq) return
+      setRecentUploads(res.results || [])
+    } catch {
+      if (recentSeqRef.current !== seq) return
+      setRecentUploads([])
+    } finally {
+      if (recentSeqRef.current === seq) setRecentLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (jarSourceType === 'upload') loadRecentUploads()
+  }, [jarSourceType, loadRecentUploads])
+
   const validateConf = (row: ProfileEntry) => {
     const key = row.key.trim()
     if (RESERVED_CONF_KEYS.some((reserved) => reserved === key)) {
@@ -67,26 +102,99 @@ export default function SparkJobSubmitPage() {
     return null
   }
 
+  const handlePickFile = async (selected: File) => {
+    const seq = ++pickSeqRef.current
+    setUploadError('')
+    if (selected.size > MAX_JAR_BYTES) {
+      setUploadError(t('livy.upload_over_limit'))
+      return
+    }
+    setUploadPhase('hashing')
+    try {
+      const sha256 = await fileSha256(selected)
+      if (pickSeqRef.current !== seq) return
+      const created = await jarsApi.createUpload({ filename: selected.name, size: selected.size, sha256 })
+      if (pickSeqRef.current !== seq) return
+      if (created.reused) {
+        setUploadRecordId(created.record.id)
+        setUploadFileName(created.record.filename)
+        setUploadPhase('ready')
+        return
+      }
+      setUploadPhase('uploading')
+      setUploadProgress(0)
+      await putToUploadUrl(created.upload_url, selected, (pct) => {
+        if (pickSeqRef.current === seq) setUploadProgress(pct)
+      })
+      if (pickSeqRef.current !== seq) return
+      const completed = await jarsApi.completeUpload({
+        key: created.key,
+        filename: selected.name,
+        size: selected.size,
+        sha256,
+      })
+      if (pickSeqRef.current !== seq) return
+      setUploadRecordId(completed.id)
+      setUploadFileName(completed.filename)
+      setUploadPhase('ready')
+      loadRecentUploads()
+    } catch (err) {
+      if (pickSeqRef.current !== seq) return
+      setUploadPhase('idle')
+      setUploadError(err instanceof Error ? err.message : t('errors.generic'))
+    }
+  }
+
+  const handleSelectRecent = (row: JarUploadSummary) => {
+    pickSeqRef.current += 1
+    setUploadProgress(0)
+    setUploadError('')
+    setUploadRecordId(row.id)
+    setUploadFileName(row.filename)
+    setUploadPhase('ready')
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!id) return
-    const trimmedFile = file.trim()
-    if (!trimmedFile || submitting || hasActive || executorOverLimit) return
+    if (!id || submitting || hasActive || executorOverLimit) return
 
     if (confRows.some((row) => RESERVED_CONF_KEYS.some((key) => key === row.key.trim()))) {
       setSubmitError(t('livy.conf_reserved_submit'))
       return
     }
 
-    setSubmitting(true)
-    setSubmitError('')
+    let submitFile: string
+    if (jarSourceType === 'upload') {
+      if (!uploadRecordId) return
+      setSubmitting(true)
+      setSubmitError('')
+      try {
+        const signed = await jarsApi.signUpload(uploadRecordId)
+        submitFile = signed.download_url
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 410) {
+          setSubmitError(t('livy.upload_expired'))
+          loadRecentUploads()
+        } else {
+          setSubmitError(err instanceof Error ? err.message : t('errors.generic'))
+        }
+        setSubmitting(false)
+        return
+      }
+    } else {
+      submitFile = file.trim()
+      if (!submitFile) return
+      setSubmitting(true)
+      setSubmitError('')
+    }
+
     try {
       const trimmedClass = className.trim()
       const trimmedArgs = args.trim()
       const splitArgs = trimmedArgs ? trimmedArgs.split(/\s+/).filter(Boolean) : undefined
 
       await livyApi.submitBatch(id, {
-        file: trimmedFile,
+        file: submitFile,
         className: trimmedClass || undefined,
         args: splitArgs,
         jars: parseCsvList(jars),
@@ -148,19 +256,88 @@ export default function SparkJobSubmitPage() {
                   >
                     {t('livy.batch_jar_file')}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setJarSourceType('upload')}
+                    className={`px-2 py-0.5 rounded ${
+                      jarSourceType === 'upload' ? 'bg-ink-0 text-ink-900 font-medium' : 'text-ink-500'
+                    }`}
+                  >
+                    {t('livy.batch_jar_upload')}
+                  </button>
                 </div>
               </div>
-              <input
-                id="batch-jar-input"
-                type="text"
-                value={file}
-                onChange={(e) => setFile(e.target.value)}
-                placeholder={
-                  jarSourceType === 'url' ? t('livy.batch_file_placeholder_url') : t('livy.batch_file_placeholder_file')
-                }
-                required
-                className="input font-mono text-caption"
-              />
+              {jarSourceType === 'upload' ? (
+                <div className="space-y-2">
+                  <label className="btn-secondary btn-sm cursor-pointer">
+                    <input
+                      type="file"
+                      className="hidden"
+                      accept=".jar"
+                      onChange={(e) => {
+                        const selected = e.target.files?.[0]
+                        if (selected) handlePickFile(selected)
+                        e.target.value = ''
+                      }}
+                    />
+                    {t('livy.upload_choose')}
+                  </label>
+                  {uploadPhase === 'hashing' && <p className="text-caption text-ink-500">{t('livy.upload_hashing')}</p>}
+                  {uploadPhase === 'uploading' && (
+                    <p className="text-caption text-ink-500">{t('livy.upload_uploading', { pct: uploadProgress })}</p>
+                  )}
+                  {uploadPhase === 'ready' && uploadFileName && (
+                    <p className="text-caption text-ink-500 font-mono break-all">{uploadFileName}</p>
+                  )}
+                  {uploadError && (
+                    <p role="alert" className="text-caption text-danger-600 flex items-center gap-1">
+                      <AlertCircle size={13} /> {uploadError}
+                    </p>
+                  )}
+                  <div className="space-y-1 pt-1">
+                    <p className="label text-caption">{t('livy.upload_recent')}</p>
+                    {recentLoading ? (
+                      <p className="text-caption text-ink-400">{t('livy.loading')}</p>
+                    ) : recentUploads.length === 0 ? (
+                      <p className="text-caption text-ink-400">{t('livy.upload_empty')}</p>
+                    ) : (
+                      <ul className="divide-y divide-ink-100 border border-ink-200 rounded">
+                        {recentUploads.map((row) => (
+                          <li key={row.id}>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectRecent(row)}
+                              className="w-full text-left px-3 py-2 hover:bg-ink-100 flex items-center justify-between gap-2"
+                            >
+                              <span className="font-mono text-caption break-all">{row.filename}</span>
+                              <span className="text-micro text-ink-500 whitespace-nowrap">
+                                {formatBytes(row.size_bytes)} ·{' '}
+                                {t('livy.upload_remaining', {
+                                  time: formatTtl(row.expires_at - Math.floor(Date.now() / 1000), locale),
+                                })}
+                              </span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <input
+                  id="batch-jar-input"
+                  type="text"
+                  value={file}
+                  onChange={(e) => setFile(e.target.value)}
+                  placeholder={
+                    jarSourceType === 'url'
+                      ? t('livy.batch_file_placeholder_url')
+                      : t('livy.batch_file_placeholder_file')
+                  }
+                  required
+                  className="input font-mono text-caption"
+                />
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -289,7 +466,12 @@ export default function SparkJobSubmitPage() {
           <div className="flex items-center justify-end gap-3">
             <button
               type="submit"
-              disabled={submitting || !file.trim() || hasActive || executorOverLimit}
+              disabled={
+                submitting ||
+                hasActive ||
+                executorOverLimit ||
+                (jarSourceType === 'upload' ? uploadPhase !== 'ready' || !uploadRecordId : !file.trim())
+              }
               className="btn-primary btn-sm gap-1.5"
             >
               {submitting ? <Loader2 size={13} className="animate-spin" /> : <Play size={13} />}
