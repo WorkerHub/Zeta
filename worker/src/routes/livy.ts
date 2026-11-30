@@ -387,6 +387,13 @@ async function archiveDriverLog(c: Ctx, target: ResolvedLivyTarget, rowId: strin
     const data = first.data as { total?: number; log?: string[] } | null
     if (!data || !Array.isArray(data.log)) return
 
+    // The "Connected to Spark cluster with app ID app-…" line appears near the head of the driver
+    // log, so the first `from=0` fetch is where it is found. Extract it before the tail refetch
+    // below reassigns `lines`, and backfill it in the same UPDATE that stores the body. This closes
+    // the archive race: a batch that reached its terminal state without any prior log read now
+    // gets its app_id at archive time instead of staying null forever.
+    const appId = extractAppIdFromDriverLog(data.log)
+
     const total = typeof data.total === 'number' ? data.total : data.log.length
     let lines = data.log
     if (total > MAX_LOG_LINES) {
@@ -400,9 +407,9 @@ async function archiveDriverLog(c: Ctx, target: ResolvedLivyTarget, rowId: strin
 
     const { lines: kept, truncated } = truncateLogTail(lines, MAX_LOG_BYTES, MAX_LOG_LINES)
     await c.env.DB.prepare(
-      `UPDATE ${T.livy_batches} SET log_body = ?1, log_truncated = ?2, log_archived_at = ?3 WHERE id = ?4 AND log_body IS NULL`
+      `UPDATE ${T.livy_batches} SET log_body = ?1, log_truncated = ?2, log_archived_at = ?3, app_id = COALESCE(app_id, ?5) WHERE id = ?4 AND log_body IS NULL`
     )
-      .bind(kept.join('\n'), truncated ? 1 : 0, now(), rowId)
+      .bind(kept.join('\n'), truncated ? 1 : 0, now(), rowId, appId)
       .run()
   } catch (err) {
     console.error(
@@ -663,16 +670,27 @@ livy.get('/:id/livy/batches/:batchId/log', async (c) => {
 
   const T = tables(c.env)
   const batchRow = await c.env.DB.prepare(
-    `SELECT id, status, log_body, log_truncated FROM ${T.livy_batches} WHERE database_id = ?1 AND user_id = ?2 AND batch_id = ?3`
+    `SELECT id, status, app_id, log_body, log_truncated FROM ${T.livy_batches} WHERE database_id = ?1 AND user_id = ?2 AND batch_id = ?3`
   )
     .bind(target.databaseId, c.get('userId'), batchIdNum)
-    .first<{ id: string; status: string; log_body: string | null; log_truncated: number }>()
+    .first<{ id: string; status: string; app_id: string | null; log_body: string | null; log_truncated: number }>()
   if (!batchRow) return c.json({ error: 'Batch not found' }, 404)
 
   // Archive-first read: a terminal batch whose driver log was already archived is served from
   // Zeta's own copy, so the log stays readable after Livy restarts or purges the batch.
   if (isTerminalLivyState(batchRow.status) && batchRow.log_body !== null) {
     const log = batchRow.log_body.split('\n')
+    // A row archived by an older worker may still carry a null app_id even though its stored body
+    // contains the app-id line. Backfill it here so the Spark UI button renders on the next list
+    // poll instead of staying missing forever.
+    if (batchRow.app_id == null) {
+      const appId = extractAppIdFromDriverLog(log)
+      if (appId) {
+        await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET app_id = ?1 WHERE id = ?2 AND app_id IS NULL`)
+          .bind(appId, batchRow.id)
+          .run()
+      }
+    }
     return c.json({
       id: batchIdNum,
       from: 0,
