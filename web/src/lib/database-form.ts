@@ -85,8 +85,10 @@ export function publishLinkMissingToken(value?: string): boolean {
   } catch {
     return false // Not a URL at all; the live test or the worker reports that, not this gate.
   }
-  for (const key of parsed.searchParams.keys()) {
-    if (TOKEN_PARAMETERS.has(key.toLowerCase())) return false
+  for (const [key, token] of parsed.searchParams.entries()) {
+    if (!TOKEN_PARAMETERS.has(key.toLowerCase())) continue
+    // A token whose value is blank is still missing: the worker refuses it the same way.
+    return token.trim() === ''
   }
   return true
 }

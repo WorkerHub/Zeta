@@ -99,6 +99,11 @@ describe('publishLinkMissingToken', () => {
     expect(publishLinkMissingToken('https://spark.example.com/path?other=1')).toBe(true)
   })
 
+  it('is true when the token parameter carries a blank value', () => {
+    expect(publishLinkMissingToken('https://spark.example.com/?_token=')).toBe(true)
+    expect(publishLinkMissingToken('https://spark.example.com/?_token=   ')).toBe(true)
+  })
+
   it('does not report a token for a value that is not a URL', () => {
     expect(publishLinkMissingToken('not a url')).toBe(false)
   })
