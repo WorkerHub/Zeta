@@ -8,7 +8,8 @@
 //   ④ 超限（>100MB）拦截
 //   ⑤ 他人记录不可见
 //
-// 实测环境：生产站 https://zeta.pama.workers.dev（main@c1c6b72 / Deploy #334）、
+// 实测环境：生产站 https://zeta.pama.workers.dev（main@3c0e34a / Deploy run 46376223844，
+//   同 commit 的 CI run 46376129580 全绿；本目录证据即该次复验产物）、
 //   真实浏览器（Playwright + Chrome for Testing，走系统代理）、
 //   真实 jar（本地 javac 编译的 Spark 应用主类 jar，qa/qa060-evidence/jar-src）、
 //   真实 Spark 集群（Apollo 数据源 ddda2673…，Livy + Spark 3.5.3）。
