@@ -1,0 +1,70 @@
+{
+  "network": [
+    {
+      "t": 1796025757469,
+      "method": "POST",
+      "url": "https://zeta.pama.workers.dev/api/jars/uploads",
+      "kind": "jars-api"
+    },
+    {
+      "t": 1796025757940,
+      "method": "PUT",
+      "url": "https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/ebf14d94-d126-496f-bcc7-2e60ad08975a-qa60-browser-upload-1796025752444.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T080237Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=<redacted>",
+      "kind": "r2"
+    },
+    {
+      "t": 1796025759355,
+      "method": "POST",
+      "url": "https://zeta.pama.workers.dev/api/jars/uploads/complete",
+      "kind": "jars-api"
+    },
+    {
+      "t": 1796025760207,
+      "method": "GET",
+      "url": "https://zeta.pama.workers.dev/api/jars/uploads",
+      "kind": "jars-api"
+    }
+  ],
+  "requestFailed": [],
+  "pageAlert": "",
+  "batch": {
+    "id": "52420892-793b-4310-990f-c2694ba44d97",
+    "batch_id": 67,
+    "state": "starting",
+    "appId": null,
+    "file": "https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/ebf14d94-d126-496f-bcc7-2e60ad08975a-qa60-browser-upload-1796025752444.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T080310Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=<redacted>",
+    "class_name": "qa60.SparkProbe",
+    "created_at": 1796025791
+  },
+  "poll": {
+    "last": {
+      "id": 67,
+      "name": null,
+      "owner": null,
+      "proxyUser": null,
+      "state": "success",
+      "appId": null,
+      "appInfo": {
+        "driverLogUrl": null,
+        "sparkUiUrl": null
+      },
+      "log": [
+        "26/11/30 08:03:18 INFO MemoryStore: MemoryStore cleared",
+        "26/11/30 08:03:18 INFO BlockManager: BlockManager stopped",
+        "26/11/30 08:03:18 INFO BlockManagerMaster: BlockManagerMaster stopped",
+        "26/11/30 08:03:18 INFO OutputCommitCoordinator$OutputCommitCoordinatorEndpoint: OutputCommitCoordinator stopped!",
+        "26/11/30 08:03:18 INFO SparkContext: Successfully stopped SparkContext",
+        "QA60_PROBE_OK",
+        "26/11/30 08:03:18 INFO ShutdownHookManager: Shutdown hook called",
+        "26/11/30 08:03:18 INFO ShutdownHookManager: Deleting directory /tmp/spark-c6ad9d26-b2ec-45d0-8077-5f975ad49634",
+        "26/11/30 08:03:18 INFO ShutdownHookManager: Deleting directory /tmp/spark-1aac6668-bf80-4156-a430-54ae5bf99524",
+        "\nstderr: "
+      ]
+    },
+    "seen": [
+      "2s:running",
+      "7s:success"
+    ],
+    "token": "<redacted-access-token>"
+  }
+}

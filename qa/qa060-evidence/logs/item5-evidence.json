@@ -1,0 +1,94 @@
+{
+  "qaList": {
+    "results": [
+      {
+        "id": "da58384c-222d-4402-b5f1-43f1d3604d62",
+        "filename": "qa60-browser-upload-1796025752444.jar",
+        "size_bytes": 2710,
+        "expires_at": 1796630559,
+        "created_at": 1796025759
+      },
+      {
+        "id": "2dbd8597-2535-431b-9730-dcf8e8e2ee62",
+        "filename": "qa60-csp-stripped-1796025364835.jar",
+        "size_bytes": 2709,
+        "expires_at": 1796630276,
+        "created_at": 1796025476
+      },
+      {
+        "id": "53187fd3-a5f1-4a0a-8814-661393ad5048",
+        "filename": "qa60-browser-upload-1796025364696.jar",
+        "size_bytes": 2710,
+        "expires_at": 1796630171,
+        "created_at": 1796025371
+      },
+      {
+        "id": "439ccb4f-ed75-4e56-9bbe-2e442e756cdc",
+        "filename": "qa60-csp-stripped-1796025101636.jar",
+        "size_bytes": 2704,
+        "expires_at": 1796630017,
+        "created_at": 1796025217
+      },
+      {
+        "id": "8f3b8fe6-e181-4f3c-9e16-0b0be3f6756d",
+        "filename": "qa60-browser-upload-1796025101417.jar",
+        "size_bytes": 2710,
+        "expires_at": 1796629907,
+        "created_at": 1796025107
+      },
+      {
+        "id": "d91f76fa-1c1c-48ab-8135-c96289c6e7d9",
+        "filename": "qa60-csp-stripped-1796022898607.jar",
+        "size_bytes": 2708,
+        "expires_at": 1796627780,
+        "created_at": 1796022980
+      },
+      {
+        "id": "0a4fed8b-11f1-4fe9-b2ce-c6c633f3842d",
+        "filename": "qa60-browser-upload-probe.jar",
+        "size_bytes": 2673,
+        "expires_at": 1796627191,
+        "created_at": 1796022391
+      },
+      {
+        "id": "9e04a053-9448-45ad-ab8c-d68295e81092",
+        "filename": "qa60-spark-probe-v2.jar",
+        "size_bytes": 2519,
+        "expires_at": 1796627135,
+        "created_at": 1796022335
+      },
+      {
+        "id": "d390a9ef-c174-47df-a0a0-471aeea16d62",
+        "filename": "qa60-spark-probe-v2.jar",
+        "size_bytes": 2519,
+        "expires_at": 1796627030,
+        "created_at": 1796022230
+      },
+      {
+        "id": "0c685d6a-d7cb-46bf-a55c-2f0ac1461f15",
+        "filename": "qa60-spark-probe.jar",
+        "size_bytes": 2477,
+        "expires_at": 1796626356,
+        "created_at": 1796021556
+      }
+    ]
+  },
+  "otherList": {
+    "results": [
+      {
+        "id": "759d2ba2-8624-45d5-abb0-237bf8b475e9",
+        "filename": "qa60-other-user.jar",
+        "size_bytes": 2666,
+        "expires_at": 1796630653,
+        "created_at": 1796025853
+      }
+    ]
+  },
+  "signOther": {
+    "status": 404,
+    "json": {
+      "error": "Not found"
+    },
+    "raw": "{\"error\":\"Not found\"}"
+  }
+}

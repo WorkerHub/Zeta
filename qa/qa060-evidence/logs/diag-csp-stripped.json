@@ -1,0 +1,42 @@
+{
+  "batch": {
+    "id": "526b5cac-d264-4674-90ce-b389cb71d8c4",
+    "batch_id": 69,
+    "state": "starting",
+    "appId": null,
+    "file": "https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/8756400e-7bc6-43db-92b3-487cf8c9e6b8-qa60-csp-stripped-1796025752579.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T080440Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=<redacted>",
+    "class_name": "qa60.SparkProbe",
+    "created_at": 1796025881
+  },
+  "poll": {
+    "last": {
+      "id": 69,
+      "name": null,
+      "owner": null,
+      "proxyUser": null,
+      "state": "success",
+      "appId": null,
+      "appInfo": {
+        "driverLogUrl": null,
+        "sparkUiUrl": null
+      },
+      "log": [
+        "26/11/30 08:04:48 INFO MemoryStore: MemoryStore cleared",
+        "26/11/30 08:04:48 INFO BlockManager: BlockManager stopped",
+        "26/11/30 08:04:48 INFO BlockManagerMaster: BlockManagerMaster stopped",
+        "26/11/30 08:04:48 INFO OutputCommitCoordinator$OutputCommitCoordinatorEndpoint: OutputCommitCoordinator stopped!",
+        "26/11/30 08:04:48 INFO SparkContext: Successfully stopped SparkContext",
+        "QA60_PROBE_OK",
+        "26/11/30 08:04:48 INFO ShutdownHookManager: Shutdown hook called",
+        "26/11/30 08:04:48 INFO ShutdownHookManager: Deleting directory /tmp/spark-459f2656-6d4d-41ca-982b-f921e9879354",
+        "26/11/30 08:04:48 INFO ShutdownHookManager: Deleting directory /tmp/spark-6e7fed7d-1724-41df-beb7-0de39321beb7",
+        "\nstderr: "
+      ]
+    },
+    "seen": [
+      "2s:running",
+      "8s:success"
+    ],
+    "token": "<redacted-access-token>"
+  }
+}

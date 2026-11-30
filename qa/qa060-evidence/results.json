@@ -1,0 +1,84 @@
+{
+  "base": "https://zeta.pama.workers.dev",
+  "db": "ddda2673-29d0-4292-af9f-ea51c0e653c1",
+  "jar": "qa60-spark-probe-v2.jar",
+  "checks": [
+    {
+      "id": "L0",
+      "name": "QA 账户登录生产站",
+      "pass": true,
+      "detail": "已登录，跳转到 /query",
+      "evidence": null
+    },
+    {
+      "id": "I1",
+      "name": "① 浏览器本地上传真实 jar → 提交至 success",
+      "pass": true,
+      "detail": "上传就绪（页面出现 qa60-browser-upload-1796025752444.jar，无 “Upload failed”）；R2 PUT=1 次，csp 类失败请求=0；提交 batch_id=67 state=success（轨迹 2s:running → 7s:success）；驱动日志含 Spark 启动=true、探针 OK=true；QA60_SPARK_SUM=36 elements=8 count=8；R2 对象回读字节一致=true（2710 bytes, sha256 bfc503ee27265b93…）",
+      "evidence": "shots/qa060-02-item1-upload-ready.png + shots/qa060-03-item1-batch-list.png + logs/item1-evidence.json + logs/item1-r2-object-check.json + logs/batch-67-log.json"
+    },
+    {
+      "id": "S0",
+      "name": "前置：接口层把同一 jar 上传并登记（R2 对象存在）",
+      "pass": true,
+      "detail": "POST /uploads → reused=true，PUT R2 → HTTP undefined，complete → 记录 id=9e04a053-9448-45ad-ab8c-d68295e81092",
+      "evidence": "logs/seed.json"
+    },
+    {
+      "id": "I3",
+      "name": "③ 同哈希再选同一文件：后端判 reused、零字节传输",
+      "pass": true,
+      "detail": "POST /api/jars/uploads → reused=true（返回 record id=9e04a053-9448-45ad-ab8c-d68295e81092）；R2 PUT 次数=0（应为 0）；本窗口 create 请求数=1",
+      "evidence": "shots/qa060-07-item3-same-hash.png + logs/item3-evidence.json"
+    },
+    {
+      "id": "I2",
+      "name": "② 从最近上传复用 → 提交并跑到 success",
+      "pass": true,
+      "detail": "最近上传列表=qa60-browser-upload-1796025752444.jar 2.6 KB · 剩余 6天 | qa60-csp-stripped-1796025364835.jar 2.6 KB · 剩余 6天 | qa60-browser-upload-1796025364696.jar 2.6 KB · 剩余 6天 | qa60-csp-stripped-1796025101636.jar 2.6 KB · 剩余 6天 | qa60-browser-upload-1796025101417.jar 2.6 KB · 剩余 6天 | qa60-csp-stripped-1796022898607.jar 2.6 KB · 剩余 6天 | qa60-browser-upload-probe.jar 2.6 KB · 剩余 6天 | qa60-spark-probe-v2.jar 2.5 KB · 剩余 6天 | qa60-spark-probe-v2.jar 2.5 KB · 剩余 6天 | qa60-spark-probe.jar 2.4 KB · 剩余 6天；点选后网络请求数=0（应为 0）；提交时 sign 的记录 id=9e04a053-9448-45ad-ab8c-d68295e81092（= 预置记录 9e04a053-9448-45ad-ab8c-d68295e81092：true）；batch_id=68 state=success；轨迹=2s:running → 7s:success；驱动日志含 Spark 启动=true、探针 OK=true；QA60_SPARK_SUM=36 elements=8 count=8",
+      "evidence": "shots/qa060-05-item2-reuse-selected.png + shots/qa060-06-item2-batch-list.png + logs/item2-poll.json + logs/batch-68-log.json"
+    },
+    {
+      "id": "I4-a",
+      "name": "④ 超限文件：页面拦下并给出 100MB 提示，且不发任何上传请求",
+      "pass": true,
+      "detail": "提示原文=\"文件超过 100MB 上限，请改走 Cbox 或白名单目录。\"；该窗口网络请求数=0（应为 0）；create 请求数=0；提交按钮可用=false",
+      "evidence": "shots/qa060-08-item4-over-limit.png"
+    },
+    {
+      "id": "I4-b",
+      "name": "④ 接口层同样拦截（413 + 同一文案）",
+      "pass": true,
+      "detail": "POST /api/jars/uploads(size=105906176) → HTTP 413 {\"error\":\"文件超过 100MB 上限，请改走 Cbox 或白名单目录。\"}",
+      "evidence": null
+    },
+    {
+      "id": "I5-0",
+      "name": "⑤ 前置：建第二账号并给它上传一条自己的记录",
+      "pass": true,
+      "detail": "POST /api/admin/users → HTTP 201（id=c839d785-c685-4d9a-9884-0bcdb301fd07）；其上传记录 id=759d2ba2-8624-45d5-abb0-237bf8b475e9 filename=qa60-other-user.jar",
+      "evidence": null
+    },
+    {
+      "id": "I5",
+      "name": "⑤ 他人记录不可见：列表不含、sign 404、UI 不显示",
+      "pass": true,
+      "detail": "他人记录 id=759d2ba2-8624-45d5-abb0-237bf8b475e9；他人自己的列表=1 条（含本人记录）；QA 列表(10 条)=qa60-browser-upload-1796025752444.jar#da58384c-222d-4402-b5f1-43f1d3604d62 | qa60-csp-stripped-1796025364835.jar#2dbd8597-2535-431b-9730-dcf8e8e2ee62 | qa60-browser-upload-1796025364696.jar#53187fd3-a5f1-4a0a-8814-661393ad5048 | qa60-csp-stripped-1796025101636.jar#439ccb4f-ed75-4e56-9bbe-2e442e756cdc | qa60-browser-upload-1796025101417.jar#8f3b8fe6-e181-4f3c-9e16-0b0be3f6756d | qa60-csp-stripped-1796022898607.jar#d91f76fa-1c1c-48ab-8135-c96289c6e7d9 | qa60-browser-upload-probe.jar#0a4fed8b-11f1-4fe9-b2ce-c6c633f3842d | qa60-spark-probe-v2.jar#9e04a053-9448-45ad-ab8c-d68295e81092 | qa60-spark-probe-v2.jar#d390a9ef-c174-47df-a0a0-471aeea16d62 | qa60-spark-probe.jar#0c685d6a-d7cb-46bf-a55c-2f0ac1461f15（不含他人）；QA 对他人记录 sign → HTTP 404 {\"error\":\"Not found\"}；QA 界面「最近上传」可见条数=10，其中他人文件=0",
+      "evidence": "shots/qa060-09-item5-qa-view.png + logs/item5-evidence.json"
+    },
+    {
+      "id": "I5-cleanup",
+      "name": "⑤ 清理：删除临时第二账号（其 jar 记录随 FK 级联删除）",
+      "pass": true,
+      "detail": "DELETE /api/admin/users → HTTP 200 {\"message\":\"User deleted\"}；删除后再用该账号登录 → HTTP 401（应为 401）",
+      "evidence": null
+    },
+    {
+      "id": "D1",
+      "name": "对照（非验收项）：剥掉 SPA 的 CSP 头后，同一「本地上传」操作是否同样跑通",
+      "pass": true,
+      "detail": "剥掉 CSP 后：页面就绪=true，R2 PUT=1 次，csp 类失败请求=0（另有 2 个 chunk 预加载被 net::ERR_ABORTED 中止，与上传无关）；完整链路 create→PUT→complete→sign→提交全部发出，batch state=success",
+      "evidence": "shots/qa060-10-diag-csp-stripped.png + logs/diag-network.json + logs/diag-csp-stripped.json"
+    }
+  ]
+}

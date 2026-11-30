@@ -1,0 +1,13 @@
+{
+  "ok": true,
+  "reused": true,
+  "record": {
+    "id": "9e04a053-9448-45ad-ab8c-d68295e81092",
+    "filename": "qa60-spark-probe-v2.jar",
+    "size_bytes": 2519,
+    "sha256": "f388e5f1abd81eaab30b904a86072fabe4664ccbe391e12955b7ac3741b8aae6",
+    "expires_at": 1796627135
+  },
+  "sha256": "f388e5f1abd81eaab30b904a86072fabe4664ccbe391e12955b7ac3741b8aae6",
+  "size": 2519
+}
