@@ -8,7 +8,7 @@ import {
   verifyWorkerUiSessionToken,
 } from '../lib/auth'
 import { KV } from '../lib/kv'
-import { SPARK_WORKER_MOUNT } from '../lib/spark-worker-link'
+import { SPARK_WORKER_MOUNT, SPARK_WORKER_SESSION_COOKIE } from '../lib/spark-worker-link'
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>
 
@@ -59,7 +59,7 @@ async function authenticate(c: Ctx) {
 
   const isSparkWorker = c.req.path.startsWith(SPARK_WORKER_MOUNT)
   if (isSparkWorker) {
-    const cookie = getCookie(c, 'spark_worker_session')
+    const cookie = getCookie(c, SPARK_WORKER_SESSION_COOKIE)
     if (cookie) {
       const session = await verifyWorkerUiSessionToken(cookie, c.env)
       if (session) {

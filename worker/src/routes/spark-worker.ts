@@ -4,7 +4,7 @@ import { createWorkerUiSessionToken, verifyWorkerUiSessionToken } from '../lib/a
 import { tables } from '../lib/db'
 import { openSecret } from '../lib/secrets'
 import { normalizeSparkAccess } from '../lib/spark-access'
-import { SPARK_WORKER_MOUNT } from '../lib/spark-worker-link'
+import { SPARK_WORKER_MOUNT, SPARK_WORKER_SESSION_COOKIE } from '../lib/spark-worker-link'
 import { requireAuth } from '../middleware/auth'
 import { isSecure } from '../middleware/security'
 import type { DatabaseRow, Env, Variables } from '../types'
@@ -260,7 +260,7 @@ async function setWorkerSessionCookie(
   )
   const secure = isSecure(c)
   const flags = `HttpOnly; Path=${WORKER_MOUNT}; Max-Age=86400; SameSite=Lax${secure ? '; Secure' : ''}`
-  c.header('Set-Cookie', `spark_worker_session=${sessionToken}; ${flags}`)
+  c.header('Set-Cookie', `${SPARK_WORKER_SESSION_COOKIE}=${sessionToken}; ${flags}`)
 }
 
 export const sparkWorkerApi = new Hono<{ Bindings: Env; Variables: Variables }>()
@@ -304,7 +304,7 @@ async function handleSparkWorker(c: Context<{ Bindings: Env; Variables: Variable
   }
 
   // Subsequent requests: parse databaseId from the signed cookie.
-  const cookie = getCookie(c, 'spark_worker_session')
+  const cookie = getCookie(c, SPARK_WORKER_SESSION_COOKIE)
   if (!cookie) {
     return c.json({ error: 'Unauthorized' }, 401)
   }

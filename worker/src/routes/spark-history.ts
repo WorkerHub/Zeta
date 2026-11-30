@@ -1,10 +1,14 @@
 import { type Context, Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { createHistoryServerSessionToken, verifyHistoryServerSessionToken } from '../lib/auth'
+import {
+  createHistoryServerSessionToken,
+  createWorkerUiSessionToken,
+  verifyHistoryServerSessionToken,
+} from '../lib/auth'
 import { tables } from '../lib/db'
 import { openSecret } from '../lib/secrets'
 import { normalizeSparkAccess } from '../lib/spark-access'
-import { rewriteSparkWorkerLink } from '../lib/spark-worker-link'
+import { rewriteSparkWorkerLink, SPARK_WORKER_MOUNT, SPARK_WORKER_SESSION_COOKIE } from '../lib/spark-worker-link'
 import { requireAuth } from '../middleware/auth'
 import { isSecure } from '../middleware/security'
 import type { DatabaseRow, Env, Variables } from '../types'
@@ -34,16 +38,9 @@ function withMount(path: string): string {
   return `${HISTORY_MOUNT}/${trimmed}`
 }
 
-export function rewriteHistoryLocation(
-  location: string,
-  historyUrl: string,
-  requestUrl?: string,
-  databaseId?: string
-): string {
-  if (databaseId) {
-    const workerLink = rewriteSparkWorkerLink(location, databaseId)
-    if (workerLink) return workerLink
-  }
+export function rewriteHistoryLocation(location: string, historyUrl: string, requestUrl?: string): string {
+  const workerLink = rewriteSparkWorkerLink(location)
+  if (workerLink) return workerLink
   try {
     const locUrl = new URL(location)
     const targetUrl = new URL(historyUrl)
@@ -93,19 +90,11 @@ export function rewriteHistoryLocation(
   }
 }
 
-export function rewriteHistoryUrl(
-  val: string,
-  historyUrl: string,
-  _requestUrl?: string,
-  baseUrl?: string,
-  databaseId?: string
-): string {
+export function rewriteHistoryUrl(val: string, historyUrl: string, _requestUrl?: string, baseUrl?: string): string {
   if (!val || typeof val !== 'string') return val
   const trimmed = val.trim()
-  if (databaseId) {
-    const workerLink = rewriteSparkWorkerLink(trimmed, databaseId)
-    if (workerLink) return workerLink
-  }
+  const workerLink = rewriteSparkWorkerLink(trimmed)
+  if (workerLink) return workerLink
   if (
     !trimmed ||
     trimmed.startsWith('#') ||
@@ -171,7 +160,7 @@ export function rewriteHistoryUrl(
   return withMount(trimmed)
 }
 
-export function rewriteHistoryHtml(html: string, historyUrl: string, requestUrl?: string, databaseId?: string): string {
+export function rewriteHistoryHtml(html: string, historyUrl: string, requestUrl?: string): string {
   if (!html || typeof html !== 'string') return html
 
   // Resolve relative hrefs/srcs against the original <base href> when the page declares one.
@@ -188,7 +177,7 @@ export function rewriteHistoryHtml(html: string, historyUrl: string, requestUrl?
   // 1. Rewrite <base href="...">
   let result = html.replace(/<base(\s+[^>]*)?>/gi, (match) => {
     return match.replace(/href\s*=\s*(["'])(.*?)\1/i, (_m, quote, attrVal) => {
-      return `href=${quote}${rewriteHistoryUrl(attrVal, historyUrl, requestUrl, undefined, databaseId)}${quote}`
+      return `href=${quote}${rewriteHistoryUrl(attrVal, historyUrl, requestUrl)}${quote}`
     })
   })
 
@@ -197,7 +186,7 @@ export function rewriteHistoryHtml(html: string, historyUrl: string, requestUrl?
     let updatedRest = rest.replace(
       /\b(href|src|action)\s*=\s*(["'])(.*?)\2/gi,
       (_attrMatch: string, attrName: string, quote: string, attrVal: string) => {
-        return `${attrName}=${quote}${rewriteHistoryUrl(attrVal, historyUrl, requestUrl, baseUrl, databaseId)}${quote}`
+        return `${attrName}=${quote}${rewriteHistoryUrl(attrVal, historyUrl, requestUrl, baseUrl)}${quote}`
       }
     )
     updatedRest = updatedRest.replace(
@@ -209,7 +198,7 @@ export function rewriteHistoryHtml(html: string, historyUrl: string, requestUrl?
             const trimmed = part.trim()
             const [src, ...restTokens] = trimmed.split(/\s+/)
             if (!src) return part
-            return [rewriteHistoryUrl(src, historyUrl, requestUrl, baseUrl, databaseId), ...restTokens].join(' ')
+            return [rewriteHistoryUrl(src, historyUrl, requestUrl, baseUrl), ...restTokens].join(' ')
           })
           .join(', ')
         return `srcset=${quote}${rewritten}${quote}`
@@ -302,6 +291,19 @@ async function setHistoryServerSessionCookie(
   const secure = isSecure(c)
   const flags = `HttpOnly; Path=${HISTORY_MOUNT}; Max-Age=86400; SameSite=Lax${secure ? '; Secure' : ''}`
   c.header('Set-Cookie', `spark_history_session=${sessionToken}; ${flags}`)
+
+  // The History Server page emits the same executor log links into the Worker UI. Establish the
+  // Worker UI session cookie now so a later bare-navigation click on those links is authenticated.
+  const workerSessionToken = await createWorkerUiSessionToken(
+    {
+      userId: c.get('userId'),
+      role: c.get('userRole'),
+      databaseId,
+    },
+    c.env
+  )
+  const workerFlags = `HttpOnly; Path=${SPARK_WORKER_MOUNT}; Max-Age=86400; SameSite=Lax${secure ? '; Secure' : ''}`
+  c.header('Set-Cookie', `${SPARK_WORKER_SESSION_COOKIE}=${workerSessionToken}; ${workerFlags}`, { append: true })
 }
 
 export const sparkHistoryApi = new Hono<{ Bindings: Env; Variables: Variables }>()
@@ -393,13 +395,13 @@ async function handleSparkHistory(c: Context<{ Bindings: Env; Variables: Variabl
 
   const loc = resHeaders.get('location')
   if (loc) {
-    resHeaders.set('location', rewriteHistoryLocation(loc, resolved.history_url, c.req.url, resolved.db.id))
+    resHeaders.set('location', rewriteHistoryLocation(loc, resolved.history_url, c.req.url))
   }
 
   const contentType = resHeaders.get('content-type') || ''
   if (contentType.includes('text/html') || contentType.includes('application/xhtml+xml')) {
     const rawHtml = await proxyRes.text()
-    const rewrittenHtml = rewriteHistoryHtml(rawHtml, resolved.history_url, c.req.url, resolved.db.id)
+    const rewrittenHtml = rewriteHistoryHtml(rawHtml, resolved.history_url, c.req.url)
     return new Response(rewrittenHtml, {
       status: proxyRes.status,
       statusText: proxyRes.statusText,

@@ -387,6 +387,59 @@ describe('/spark-worker proxying with signed cookie', () => {
     expect(headers.get('X-Forwarded-Context')).toBe('/spark-worker')
     expect(headers.get('X-Forwarded-Prefix')).toBe('/spark-worker')
   })
+
+  it('a Spark UI session bootstrap also establishes the Worker UI session cookie, so a bare executor-log link is authenticated', async () => {
+    const e = env()
+    const sealed = await sealSecret(
+      e,
+      JSON.stringify({
+        url: 'https://spark-8080.publish.example.dev',
+        platform_token: 'p-token',
+        app_token: 'a-token',
+        ui_url: 'https://spark-ui-4040.publish.example.dev',
+        ui_platform_token: 'ui-token',
+        worker_url: WORKER_URL,
+        worker_platform_token: WORKER_TOKEN,
+      })
+    )
+    await e.DB.prepare(
+      `INSERT INTO d1_databases (id, name, binding_name, cf_database_id, kind, connection_secret, is_active, created_at)
+       VALUES ('sp1', 'spark', 'spark:sp1', NULL, 'spark', ?1, 1, 0)`
+    )
+      .bind(sealed)
+      .run()
+    await grantPermission(e, 'u1', 'sp1', 'read')
+
+    // The Spark UI menu link bootstraps the Spark UI session; the same response must also mint the
+    // Worker UI session cookie so a later <a href="/spark-worker/logPage/..."> click carries a
+    // credential on that bare navigation (no ?db=, no Authorization header).
+    const headers = await bearer(e, 'u1', 'member')
+    const sessionRes = await callWorker(e, '/api/spark-ui/session', postJson({ db: 'sp1' }, { headers }))
+    expect(sessionRes.status).toBe(204)
+    const setCookie = sessionRes.headers.get('Set-Cookie') ?? ''
+    expect(setCookie).toContain('spark_ui_session=')
+    expect(setCookie).toContain('spark_worker_session=')
+    const match = setCookie.match(/spark_worker_session=([^;]+)/)
+    expect(match).not.toBeNull()
+    const workerCookie = match![1]!
+
+    fetchMock.mockResolvedValueOnce(
+      new Response('<html>Log page</html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      })
+    )
+
+    const res = await callWorker(e, '/spark-worker/logPage/?appId=app-1&executorId=0&logType=stdout', {
+      headers: { Cookie: `spark_worker_session=${workerCookie}` },
+    })
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('<html>Log page</html>')
+    const [calledUrl, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(calledUrl).toBe(`${WORKER_URL}/logPage/?appId=app-1&executorId=0&logType=stdout`)
+    const forwardedHeaders = new Headers(init.headers)
+    expect(forwardedHeaders.get('Authorization')).toBe(`Bearer ${WORKER_TOKEN}`)
+  })
 })
 
 describe('rewriteWorkerUrl', () => {

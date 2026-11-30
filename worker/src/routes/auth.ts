@@ -6,7 +6,7 @@ import { now, getSetting, audit, tables } from '../lib/db'
 import { KV } from '../lib/kv'
 import { isSecure } from '../middleware/security'
 import { resolveAppOrigin, resolveRpID } from '../lib/app-url'
-import { SPARK_WORKER_MOUNT } from '../lib/spark-worker-link'
+import { SPARK_WORKER_MOUNT, SPARK_WORKER_SESSION_COOKIE } from '../lib/spark-worker-link'
 import {
   hashPassword,
   verifyPassword,
@@ -72,7 +72,7 @@ function clearSparkHistoryCookie(c: HeaderSetter, secure: boolean): void {
 
 function clearSparkWorkerCookie(c: HeaderSetter, secure: boolean): void {
   const flags = `HttpOnly; Path=${SPARK_WORKER_MOUNT}; Max-Age=0; SameSite=Lax${secure ? '; Secure' : ''}`
-  c.header('Set-Cookie', `spark_worker_session=; ${flags}`, { append: true })
+  c.header('Set-Cookie', `${SPARK_WORKER_SESSION_COOKIE}=; ${flags}`, { append: true })
 }
 
 // ── POST /api/auth/register ───────────────────────────────────────────────────

@@ -122,6 +122,7 @@ describe('/spark-history access control', () => {
 
     const setCookie = res.headers.get('Set-Cookie') ?? ''
     expect(setCookie).toContain('spark_history_session=')
+    expect(setCookie).toContain('spark_worker_session=')
     expect(setCookie).toContain('HttpOnly')
     expect(setCookie).toContain('Path=/spark-history')
     expect(setCookie).toContain('SameSite=Lax')
@@ -438,19 +439,12 @@ describe('rewriteHistoryUrl', () => {
     expect(rewriteHistoryUrl('jobs/', HISTORY_URL)).toBe('/spark-history/jobs/')
   })
 
-  it('rewrites spark:8082 worker log links into /spark-worker with the database context', () => {
-    const db = 'sp1'
-    expect(
-      rewriteHistoryUrl(
-        'spark:8082/logPage/?appId=app-1&executorId=0&logType=stdout',
-        HISTORY_URL,
-        undefined,
-        undefined,
-        db
-      )
-    ).toBe('/spark-worker/logPage/?appId=app-1&executorId=0&logType=stdout&db=sp1')
-    expect(rewriteHistoryUrl('http://spark:8082/logPage/?appId=app-1', HISTORY_URL, undefined, undefined, db)).toBe(
-      '/spark-worker/logPage/?appId=app-1&db=sp1'
+  it('rewrites spark:8082 worker log links into the /spark-worker mount', () => {
+    expect(rewriteHistoryUrl('spark:8082/logPage/?appId=app-1&executorId=0&logType=stdout', HISTORY_URL)).toBe(
+      '/spark-worker/logPage/?appId=app-1&executorId=0&logType=stdout'
+    )
+    expect(rewriteHistoryUrl('http://spark:8082/logPage/?appId=app-1', HISTORY_URL)).toBe(
+      '/spark-worker/logPage/?appId=app-1'
     )
   })
 })
