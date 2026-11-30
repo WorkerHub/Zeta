@@ -10,7 +10,7 @@
     },
     {
       "m": "PUT",
-      "u": "https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/e43ab3ce-fa78-4f23-a179-8dd4ff24e1b4-qa60-csp-stripped-1796022898607.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T071617Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&SIG"
+      "u": "https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/8756400e-7bc6-43db-92b3-487cf8c9e6b8-qa60-csp-stripped-1796025752579.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T080437Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&SIG"
     },
     {
       "m": "POST",
@@ -22,7 +22,7 @@
     },
     {
       "m": "POST",
-      "u": "https://zeta.pama.workers.dev/api/jars/uploads/d91f76fa-1c1c-48ab-8135-c96289c6e7d9/sign"
+      "u": "https://zeta.pama.workers.dev/api/jars/uploads/53299f91-e3ac-45cd-8490-c3806b370750/sign"
     }
   ],
   "cFails": [

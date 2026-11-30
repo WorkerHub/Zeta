@@ -1,187 +1,259 @@
 {
   "netLog": [
     {
-      "t": 1796022903092,
+      "t": 1796025757209,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
       "kind": "livy"
     },
     {
-      "t": 1796022903597,
+      "t": 1796025757440,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/jars/uploads",
       "kind": "jars-api"
     },
     {
-      "t": 1796022903627,
+      "t": 1796025757469,
       "method": "POST",
       "url": "https://zeta.pama.workers.dev/api/jars/uploads",
       "kind": "jars-api"
     },
     {
-      "t": 1796022904044,
+      "t": 1796025757940,
       "method": "PUT",
-      "url": "https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/7d8fe393-8385-41ba-9a20-ecb847069923-qa60-browser-upload-1796022898446.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T071504Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=<redacted>",
+      "url": "https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/ebf14d94-d126-496f-bcc7-2e60ad08975a-qa60-browser-upload-1796025752444.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T080237Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=<redacted>",
       "kind": "r2"
     },
     {
-      "t": 1796022915607,
-      "method": "GET",
-      "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
-      "kind": "livy"
+      "t": 1796025759355,
+      "method": "POST",
+      "url": "https://zeta.pama.workers.dev/api/jars/uploads/complete",
+      "kind": "jars-api"
     },
     {
-      "t": 1796022915609,
-      "method": "GET",
-      "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
-      "kind": "livy"
-    },
-    {
-      "t": 1796022915743,
+      "t": 1796025760207,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/jars/uploads",
       "kind": "jars-api"
     },
     {
-      "t": 1796022915743,
+      "t": 1796025790391,
+      "method": "POST",
+      "url": "https://zeta.pama.workers.dev/api/jars/uploads/da58384c-222d-4402-b5f1-43f1d3604d62/sign",
+      "kind": "jars-api"
+    },
+    {
+      "t": 1796025790976,
+      "method": "POST",
+      "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
+      "kind": "livy"
+    },
+    {
+      "t": 1796025796387,
+      "method": "GET",
+      "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
+      "kind": "livy"
+    },
+    {
+      "t": 1796025796387,
+      "method": "GET",
+      "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
+      "kind": "livy"
+    },
+    {
+      "t": 1796025796406,
+      "method": "GET",
+      "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
+      "kind": "livy"
+    },
+    {
+      "t": 1796025796407,
+      "method": "GET",
+      "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
+      "kind": "livy"
+    },
+    {
+      "t": 1796025799410,
+      "method": "GET",
+      "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
+      "kind": "livy"
+    },
+    {
+      "t": 1796025799410,
+      "method": "GET",
+      "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
+      "kind": "livy"
+    },
+    {
+      "t": 1796025806612,
+      "method": "GET",
+      "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
+      "kind": "livy"
+    },
+    {
+      "t": 1796025806613,
+      "method": "GET",
+      "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
+      "kind": "livy"
+    },
+    {
+      "t": 1796025813905,
+      "method": "GET",
+      "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
+      "kind": "livy"
+    },
+    {
+      "t": 1796025813905,
+      "method": "GET",
+      "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
+      "kind": "livy"
+    },
+    {
+      "t": 1796025814037,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/jars/uploads",
       "kind": "jars-api"
     },
     {
-      "t": 1796022915764,
+      "t": 1796025814037,
+      "method": "GET",
+      "url": "https://zeta.pama.workers.dev/api/jars/uploads",
+      "kind": "jars-api"
+    },
+    {
+      "t": 1796025814065,
       "method": "POST",
       "url": "https://zeta.pama.workers.dev/api/jars/uploads",
       "kind": "jars-api"
     },
     {
-      "t": 1796022919531,
+      "t": 1796025818000,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
       "kind": "livy"
     },
     {
-      "t": 1796022919532,
+      "t": 1796025818000,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
       "kind": "livy"
     },
     {
-      "t": 1796022919762,
+      "t": 1796025818036,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/jars/uploads",
       "kind": "jars-api"
     },
     {
-      "t": 1796022919762,
+      "t": 1796025818036,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/jars/uploads",
       "kind": "jars-api"
     },
     {
-      "t": 1796022920677,
+      "t": 1796025819071,
       "method": "POST",
       "url": "https://zeta.pama.workers.dev/api/jars/uploads/9e04a053-9448-45ad-ab8c-d68295e81092/sign",
       "kind": "jars-api"
     },
     {
-      "t": 1796022921205,
+      "t": 1796025819670,
       "method": "POST",
       "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
       "kind": "livy"
     },
     {
-      "t": 1796022926358,
+      "t": 1796025824190,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
       "kind": "livy"
     },
     {
-      "t": 1796022926358,
+      "t": 1796025824190,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
       "kind": "livy"
     },
     {
-      "t": 1796022926359,
+      "t": 1796025824935,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
       "kind": "livy"
     },
     {
-      "t": 1796022926359,
+      "t": 1796025824935,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
       "kind": "livy"
     },
     {
-      "t": 1796022929255,
+      "t": 1796025827936,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
       "kind": "livy"
     },
     {
-      "t": 1796022929256,
+      "t": 1796025827936,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
       "kind": "livy"
     },
     {
-      "t": 1796022937086,
+      "t": 1796025835697,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
       "kind": "livy"
     },
     {
-      "t": 1796022937086,
+      "t": 1796025835697,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
       "kind": "livy"
     },
     {
-      "t": 1796022939961,
+      "t": 1796025840159,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
       "kind": "livy"
     },
     {
-      "t": 1796022939961,
+      "t": 1796025840159,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
       "kind": "livy"
     },
     {
-      "t": 1796022940026,
+      "t": 1796025840573,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/jars/uploads",
       "kind": "jars-api"
     },
     {
-      "t": 1796022940027,
+      "t": 1796025840574,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/jars/uploads",
       "kind": "jars-api"
     },
     {
-      "t": 1796022962080,
+      "t": 1796025861336,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
       "kind": "livy"
     },
     {
-      "t": 1796022962082,
+      "t": 1796025861337,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
       "kind": "livy"
     },
     {
-      "t": 1796022962358,
+      "t": 1796025861824,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/jars/uploads",
       "kind": "jars-api"
     },
     {
-      "t": 1796022962358,
+      "t": 1796025861824,
       "method": "GET",
       "url": "https://zeta.pama.workers.dev/api/jars/uploads",
       "kind": "jars-api"
@@ -189,17 +261,38 @@
   ],
   "apiCalls": [
     {
-      "t": 1796022904045,
+      "t": 1796025757940,
       "url": "/api/jars/uploads",
       "status": 200,
       "body": {
         "reused": false,
-        "upload_url": "https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/7d8fe393-8385-41ba-9a20-ecb847069923-qa60-browser-upload-1796022898446.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T071504Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=<redacted>",
-        "key": "uploads/7d8fe393-8385-41ba-9a20-ecb847069923-qa60-browser-upload-1796022898446.jar"
+        "upload_url": "https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/ebf14d94-d126-496f-bcc7-2e60ad08975a-qa60-browser-upload-1796025752444.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T080237Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=<redacted>",
+        "key": "uploads/ebf14d94-d126-496f-bcc7-2e60ad08975a-qa60-browser-upload-1796025752444.jar"
       }
     },
     {
-      "t": 1796022916290,
+      "t": 1796025760208,
+      "url": "/api/jars/uploads/complete",
+      "status": 201,
+      "body": {
+        "id": "da58384c-222d-4402-b5f1-43f1d3604d62",
+        "filename": "qa60-browser-upload-1796025752444.jar",
+        "size_bytes": 2710,
+        "sha256": "bfc503ee27265b9314a9be54451401db8b55b60cfac94a48b6cff79b3de6389c",
+        "expires_at": 1796630559
+      }
+    },
+    {
+      "t": 1796025790976,
+      "url": "/api/jars/uploads/da58384c-222d-4402-b5f1-43f1d3604d62/sign",
+      "status": 200,
+      "body": {
+        "download_url": "https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/ebf14d94-d126-496f-bcc7-2e60ad08975a-qa60-browser-upload-1796025752444.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T080310Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=<redacted>",
+        "expires_at": 1796630559
+      }
+    },
+    {
+      "t": 1796025814710,
       "url": "/api/jars/uploads",
       "status": 200,
       "body": {
@@ -214,53 +307,23 @@
       }
     },
     {
-      "t": 1796022921206,
+      "t": 1796025819671,
       "url": "/api/jars/uploads/9e04a053-9448-45ad-ab8c-d68295e81092/sign",
       "status": 200,
       "body": {
-        "download_url": "https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/f80ae560-46fb-4d1e-8a11-701002311e26-qa60-spark-probe-v2.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T071521Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=<redacted>",
+        "download_url": "https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/f80ae560-46fb-4d1e-8a11-701002311e26-qa60-spark-probe-v2.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T080339Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=<redacted>",
         "expires_at": 1796627135
       }
     }
   ],
   "failedReqs": [
     {
-      "url": "https://zeta.pama.workers.dev/assets/Query-B_Lv0FBj.js",
+      "url": "https://zeta.pama.workers.dev/api/notebooks/550d2bf5-d04d-4a94-9e03-e281f1ee0cbf/runs?limit=50",
       "method": "GET",
       "errorText": "net::ERR_ABORTED"
     },
     {
-      "url": "https://zeta.pama.workers.dev/assets/error-copy-CpN3CDmE.js",
-      "method": "GET",
-      "errorText": "net::ERR_ABORTED"
-    },
-    {
-      "url": "https://zeta.pama.workers.dev/assets/KeyValueEditor-Dwu5FaJa.js",
-      "method": "GET",
-      "errorText": "net::ERR_ABORTED"
-    },
-    {
-      "url": "https://967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com/zeta/uploads/7d8fe393-8385-41ba-9a20-ecb847069923-qa60-browser-upload-1796022898446.jar?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20261130T071504Z&X-Amz-Expires=900&X-Amz-SignedHeaders=host&X-Amz-Signature=<redacted>",
-      "method": "PUT",
-      "errorText": "csp"
-    },
-    {
-      "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/livy/batches",
-      "method": "GET",
-      "errorText": "net::ERR_ABORTED"
-    },
-    {
-      "url": "https://zeta.pama.workers.dev/api/databases",
-      "method": "GET",
-      "errorText": "net::ERR_ABORTED"
-    },
-    {
-      "url": "https://zeta.pama.workers.dev/assets/inter-latin-500-normal-Cerq10X2.woff2",
-      "method": "GET",
-      "errorText": "net::ERR_ABORTED"
-    },
-    {
-      "url": "https://zeta.pama.workers.dev/assets/inter-latin-600-normal-LgqL8muc.woff2",
+      "url": "https://zeta.pama.workers.dev/api/databases/ddda2673-29d0-4292-af9f-ea51c0e653c1/spark-profiles",
       "method": "GET",
       "errorText": "net::ERR_ABORTED"
     }

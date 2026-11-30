@@ -42,6 +42,36 @@ if (!USERNAME || !PASSWORD || !JAR || !BIG || !OTHER_JAR) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+// 截图前脱敏：作业列表会把带预签名参数的 Jar URL 直接渲染到页面上，
+// QA 截图与日志里不得留下可直读的签名/凭据（仅测试侧处理，不改生产代码）。
+async function sanitizePage(page) {
+  return page.evaluate(() => {
+    const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    const nodes = []
+    while (w.nextNode()) nodes.push(w.currentNode)
+    let n = 0
+    for (const node of nodes) {
+      const v = node.nodeValue
+      if (v && (v.includes('X-Amz-Signature=') || v.includes('X-Amz-Credential='))) {
+        node.nodeValue = v
+          .replace(/X-Amz-Signature=[^&\s]+/g, 'X-Amz-Signature=<redacted>')
+          .replace(/X-Amz-Credential=[^&\s]+/g, 'X-Amz-Credential=<redacted>')
+        n++
+      }
+    }
+    return n
+  })
+}
+
+// 作业列表页是 SPA 懒加载，实测需 ~8s 才出表格；等表格行出现再截图
+async function waitJobsTable(page) {
+  return page
+    .waitForSelector('tbody tr', { timeout: 45000 })
+    .then(() => true)
+    .catch(() => false)
+}
+
 const checks = []
 function record(id, name, pass, detail, evidence) {
   const row = { id, name, pass: !!pass, detail: String(detail || '').slice(0, 4000), evidence: evidence || null }
@@ -50,6 +80,30 @@ function record(id, name, pass, detail, evidence) {
 }
 
 // ── 命令行 API（curl 走系统代理；Node 的 fetch 不走代理） ─────────────────────
+// 证据落盘统一脱敏：预签名参数（可直读的签名/凭据）与 access token 不得进入证据库
+function redactDeep(v) {
+  if (typeof v === 'string') {
+    return v
+      .replace(/(X-Amz-Signature=)[^&\s"']+/g, '$1<redacted>')
+      .replace(/(X-Amz-Credential=)[^&\s"']+/g, '$1<redacted>')
+      .replace(/eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}/g, '<redacted-access-token>')
+  }
+  if (Array.isArray(v)) return v.map(redactDeep)
+  if (v && typeof v === 'object') {
+    const o = {}
+    for (const k of Object.keys(v)) {
+      if (k === 'token' || k === 'accessToken' || k === 'access_token') o[k] = '<redacted-access-token>'
+      else o[k] = redactDeep(v[k])
+    }
+    return o
+  }
+  return v
+}
+
+function writeEvidence(name, obj) {
+  fs.writeFileSync(path.join(LOGS, name), JSON.stringify(redactDeep(obj), null, 2))
+}
+
 function api(method, p, body, token) {
   const args = ['-s', '-X', method, BASE + p, '-w', '\n[HTTP %{http_code}]']
   if (token) args.push('-H', 'Authorization: Bearer ' + token)
@@ -134,7 +188,7 @@ async function pollBatch(batchId, timeoutMs = 300000) {
 
 function fetchLog(token, batchId) {
   const r = api('GET', `/api/databases/${DB}/livy/batches/${batchId}/log`, null, token)
-  fs.writeFileSync(path.join(LOGS, `batch-${batchId}-log.json`), JSON.stringify(r.json, null, 2))
+  writeEvidence(`batch-${batchId}-log.json`, r.json)
   return r.json && r.json.log ? r.json.log : []
 }
 
@@ -206,21 +260,26 @@ function fetchLog(token, batchId) {
   record('L0', 'QA 账户登录生产站', true, `已登录，跳转到 ${new URL(page.url()).pathname}`)
 
   const submitUrl = `${BASE}/datasources/${DB}/spark-jobs/new`
+  const qaToken = login(USERNAME, PASSWORD)
   const UPLOAD_TAB = { name: /本地上传|Upload/ }
   const SUBMIT_BTN = { name: /提交作业|Submit Job/ }
   const jarName = path.basename(JAR)
   const probe1 = freshJarFrom(JAR, 'browser-upload')
   const probe2 = freshJarFrom(JAR, 'csp-stripped')
 
-  // ══ 项① 浏览器本地上传真实 jar ═══════════════════════════════════════════
+  // ══ 项① 浏览器本地上传真实 jar → 提交至 success ═══════════════════════════
   await page.goto(submitUrl, { waitUntil: 'domcontentloaded' })
   await page.getByRole('button', UPLOAD_TAB).click()
   await page.waitForSelector('input[type=file]', { state: 'attached' })
   const m1 = mark()
   const failBefore = failedReqs.length
+  const probe1Name = path.basename(probe1)
   await page.locator('input[type=file]').setInputFiles(probe1)
-  await page.waitForSelector('[role=alert]', { timeout: 60000 }).catch(() => {})
-  await sleep(2000)
+  // 上传就绪 = 页面出现该 jar 的文件名（不再出现 “Upload failed” 提示）
+  const uploadReady = await page
+    .waitForSelector(`p.font-mono:has-text("${probe1Name}")`, { timeout: 120000 })
+    .then(() => true)
+    .catch(() => false)
   const item1Net = since(m1)
   const item1Fails = failedReqs.slice(failBefore)
   const cspMsg = consoleMsgs.find((m) => /Content Security Policy/.test(m.text))
@@ -229,26 +288,81 @@ function fetchLog(token, batchId) {
     .first()
     .innerText()
     .catch(() => '')
-  await page.screenshot({ path: path.join(SHOTS, 'qa060-02-item1-upload-blocked.png'), fullPage: true })
   const r2Put1 = item1Net.filter((n) => n.kind === 'r2' && n.method === 'PUT')
-  fs.writeFileSync(
-    path.join(LOGS, 'item1-evidence.json'),
-    JSON.stringify({ network: item1Net, requestFailed: item1Fails, cspConsole: cspMsg, pageAlert: pageAlert1 }, null, 2)
-  )
+  let b1 = null
+  let poll1 = null
+  let logText1 = ''
+  if (uploadReady) {
+    await sanitizePage(page)
+    await page.screenshot({ path: path.join(SHOTS, 'qa060-02-item1-upload-ready.png'), fullPage: true })
+    await page.fill('#batch-class-input', 'qa60.SparkProbe')
+    const resp1 = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('/livy/batches') && r.request().method() === 'POST', { timeout: 60000 }),
+      page.getByRole('button', SUBMIT_BTN).click(),
+    ])
+    b1 = await resp1[0].json().catch(() => null)
+    poll1 = await pollBatch(b1.batch_id)
+    logText1 = (await fetchLog(poll1.token, b1.batch_id)).join('\n')
+    await page.goto(`${BASE}/datasources/${DB}/spark-jobs`, { waitUntil: 'domcontentloaded' })
+    await waitJobsTable(page)
+    await sanitizePage(page)
+    await page.screenshot({ path: path.join(SHOTS, 'qa060-03-item1-batch-list.png'), fullPage: true })
+  }
+  writeEvidence('item1-evidence.json', {
+    network: item1Net,
+    requestFailed: item1Fails,
+    cspConsole: cspMsg,
+    pageAlert: pageAlert1,
+    batch: b1,
+    poll: poll1,
+  })
+  const ok1 = uploadReady && !!b1 && !!poll1 && poll1.last && poll1.last.state === 'success' && /QA60_PROBE_OK/.test(logText1)
+  // 字节级闭环：浏览器直传的对象在 R2 中，且与本地文件逐字节一致
+  let r2Check = null
+  const completeCall = apiCalls.filter((c) => c.url.endsWith('/api/jars/uploads/complete')).pop()
+  const recId = completeCall && completeCall.body && completeCall.body.id
+  if (recId && uploadReady) {
+    const sign = api('POST', `/api/jars/uploads/${recId}/sign`, {}, qaToken)
+    const url = sign.json && sign.json.download_url
+    if (url) {
+      const tmp = path.join(os.tmpdir(), `qa60-r2-obj-${Date.now()}.jar`)
+      const code = execFileSync('curl', ['-s', '-o', tmp, '-w', '%{http_code}', url], { encoding: 'utf8' })
+      const localSha = sha256Of(probe1)
+      const r2Sha = sha256Of(tmp)
+      r2Check = {
+        record_id: recId,
+        r2_host: '967399d1b7212c427f5c032b7f7618f2.r2.cloudflarestorage.com',
+        download_http_status: Number(code),
+        local_bytes: fs.statSync(probe1).size,
+        r2_bytes: fs.statSync(tmp).size,
+        local_sha256: localSha,
+        r2_sha256: r2Sha,
+        identical: localSha === r2Sha,
+        note: '浏览器直传 PUT 的对象与本地文件逐字节一致（下载 URL 已去签名参数）',
+      }
+      writeEvidence('item1-r2-object-check.json', r2Check)
+      fs.rmSync(tmp, { force: true })
+    }
+  }
   record(
     'I1',
     '① 浏览器本地上传真实 jar → 提交至 success',
-    false,
-    `选文件后页面报 "${pageAlert1.trim()}"；浏览器创建了 ${r2Put1.length} 个 R2 PUT 请求，全部在出网前被 CSP 拦下` +
-      `（requestfailed=${item1Fails.length}，errorText=${item1Fails.map((f) => f.errorText).join(',')}）；` +
-      `控制台原文="${(cspMsg ? cspMsg.text : '(无)').slice(0, 300)}"`,
-    'shots/qa060-02-item1-upload-blocked.png + logs/item1-evidence.json'
+    ok1 && r2Check && r2Check.identical,
+    uploadReady
+      ? `上传就绪（页面出现 ${probe1Name}，无 “Upload failed”）；R2 PUT=${r2Put1.length} 次，csp 类失败请求=${item1Fails.filter((f) => f.errorText === 'csp').length}；` +
+          `提交 batch_id=${b1.batch_id} state=${poll1.last && poll1.last.state}（轨迹 ${poll1.seen.join(' → ')}）；` +
+          `驱动日志含 Spark 启动=${/Running Spark version/.test(logText1)}、探针 OK=${/QA60_PROBE_OK/.test(logText1)}` +
+          (logText1.match(/QA60_SPARK_SUM=[^\n]*/) ? `；${logText1.match(/QA60_SPARK_SUM=[^\n]*/)[0]}` : '') +
+          (r2Check ? `；R2 对象回读字节一致=${r2Check.identical}（${r2Check.r2_bytes} bytes, sha256 ${r2Check.r2_sha256.slice(0, 16)}…）` : '')
+      : `上传未就绪：页面提示 "${pageAlert1.trim()}"；R2 PUT=${r2Put1.length} 次，requestfailed=${item1Fails.length}` +
+          `（errorText=${item1Fails.map((f) => f.errorText).join(',')}）；控制台="${(cspMsg ? cspMsg.text : '(无)').slice(0, 300)}"`,
+    'shots/qa060-02-item1-upload-ready.png + shots/qa060-03-item1-batch-list.png + logs/item1-evidence.json + logs/item1-r2-object-check.json' +
+      (b1 ? ' + logs/batch-' + b1.batch_id + '-log.json' : '')
   )
 
   // ══ 预置：把同一个 jar 用接口层上传并登记（绕过浏览器 CSP，仅为验证后续复用链路） ══
-  const qaToken = login(USERNAME, PASSWORD)
   const seeded = apiUpload(qaToken, JAR)
-  fs.writeFileSync(path.join(LOGS, 'seed.json'), JSON.stringify(seeded, null, 2))
+  writeEvidence('seed.json', seeded)
   record(
     'S0',
     '前置：接口层把同一 jar 上传并登记（R2 对象存在）',
@@ -269,8 +383,9 @@ function fetchLog(token, batchId) {
   const sameCreate = apiCalls.filter((c) => c.url === '/api/jars/uploads').slice(beforeCreate)
   const sameCreateLast = sameCreate[sameCreate.length - 1]
   const samePut = sameNet.filter((n) => n.kind === 'r2' && n.method === 'PUT')
-  await page.screenshot({ path: path.join(SHOTS, 'qa060-03-item3-same-hash-reused.png'), fullPage: true })
-  fs.writeFileSync(path.join(LOGS, 'item3-evidence.json'), JSON.stringify({ network: sameNet, create: sameCreate }, null, 2))
+  await sanitizePage(page)
+  await page.screenshot({ path: path.join(SHOTS, 'qa060-07-item3-same-hash.png'), fullPage: true })
+  writeEvidence('item3-evidence.json', { network: sameNet, create: sameCreate })
   record(
     'I3',
     '③ 同哈希再选同一文件：后端判 reused、零字节传输',
@@ -278,7 +393,7 @@ function fetchLog(token, batchId) {
     `POST /api/jars/uploads → reused=${sameCreateLast && sameCreateLast.body && sameCreateLast.body.reused}` +
       `（返回 record id=${sameCreateLast && sameCreateLast.body && sameCreateLast.body.record && sameCreateLast.body.record.id}）；` +
       `R2 PUT 次数=${samePut.length}（应为 0）；本窗口 create 请求数=${sameCreate.length}`,
-    'shots/qa060-03-item3-same-hash-reused.png + logs/item3-evidence.json'
+    'shots/qa060-07-item3-same-hash.png + logs/item3-evidence.json'
   )
 
   // ══ 项② 从最近上传复用提交成功 ═══════════════════════════════════════════
@@ -292,6 +407,8 @@ function fetchLog(token, batchId) {
   await page.locator(`li button:has-text("${jarName}")`).first().click()
   await page.waitForSelector(`p.font-mono:has-text("${jarName}")`, { timeout: 30000 })
   const reuseNet = since(m2)
+  await sanitizePage(page)
+  await page.screenshot({ path: path.join(SHOTS, 'qa060-05-item2-reuse-selected.png'), fullPage: true })
   await page.fill('#batch-class-input', 'qa60.SparkProbe')
   const resp2 = await Promise.all([
     page.waitForResponse((r) => r.url().includes('/livy/batches') && r.request().method() === 'POST', { timeout: 60000 }),
@@ -300,14 +417,15 @@ function fetchLog(token, batchId) {
   const b2 = await resp2[0].json().catch(() => null)
   const signUsed = signCalls.slice(signBefore)[0]
   const signId = signUsed ? (signUsed.url.match(/\/uploads\/([^/]+)\/sign/) || [])[1] : null
-  fs.writeFileSync(path.join(LOGS, 'item2-submit.json'), JSON.stringify({ batch: b2, sign: signUsed }, null, 2))
+  writeEvidence('item2-submit.json', { batch: b2, sign: signUsed })
   await page.waitForURL(/\/spark-jobs$/, { timeout: 30000 }).catch(() => {})
   const poll2 = await pollBatch(b2.batch_id)
   const log2 = await fetchLog(poll2.token, b2.batch_id)
-  fs.writeFileSync(path.join(LOGS, 'item2-poll.json'), JSON.stringify(poll2, null, 2))
+  writeEvidence('item2-poll.json', poll2)
   await page.goto(`${BASE}/datasources/${DB}/spark-jobs`, { waitUntil: 'domcontentloaded' })
-  await sleep(2500)
-  await page.screenshot({ path: path.join(SHOTS, 'qa060-05-item2-reuse-success.png'), fullPage: true })
+  await waitJobsTable(page)
+  await sanitizePage(page)
+  await page.screenshot({ path: path.join(SHOTS, 'qa060-06-item2-batch-list.png'), fullPage: true })
   const logText2 = log2.join('\n')
   record(
     'I2',
@@ -318,7 +436,7 @@ function fetchLog(token, batchId) {
       `batch_id=${b2.batch_id} state=${poll2.last && poll2.last.state}；轨迹=${poll2.seen.join(' → ')}；` +
       `驱动日志含 Spark 启动=${/Running Spark version/.test(logText2)}、探针 OK=${/QA60_PROBE_OK/.test(logText2)}` +
       (logText2.match(/QA60_SPARK_SUM=[^\n]*/) ? `；${logText2.match(/QA60_SPARK_SUM=[^\n]*/)[0]}` : ''),
-    'shots/qa060-05-item2-reuse-success.png + logs/item2-poll.json + logs/batch-' + b2.batch_id + '-log.json'
+    'shots/qa060-05-item2-reuse-selected.png + shots/qa060-06-item2-batch-list.png + logs/item2-poll.json + logs/batch-' + b2.batch_id + '-log.json'
   )
 
   // ══ 项④ 超限拦截 ═════════════════════════════════════════════════════════
@@ -334,13 +452,14 @@ function fetchLog(token, batchId) {
   const overNet = netLog.slice(beforeOver)
   const overCreate = apiCalls.filter((c) => c.url === '/api/jars/uploads').length - beforeCreate2
   const submitEnabledOver = await page.getByRole('button', SUBMIT_BTN).isEnabled()
-  await page.screenshot({ path: path.join(SHOTS, 'qa060-06-item4-over-limit.png'), fullPage: true })
+  await sanitizePage(page)
+  await page.screenshot({ path: path.join(SHOTS, 'qa060-08-item4-over-limit.png'), fullPage: true })
   record(
     'I4-a',
     '④ 超限文件：页面拦下并给出 100MB 提示，且不发任何上传请求',
     /100MB/.test(alertText) && overNet.length === 0 && overCreate === 0 && !submitEnabledOver,
     `提示原文="${alertText}"；该窗口网络请求数=${overNet.length}（应为 0）；create 请求数=${overCreate}；提交按钮可用=${submitEnabledOver}`,
-    'shots/qa060-06-item4-over-limit.png'
+    'shots/qa060-08-item4-over-limit.png'
   )
 
   const bigSize = fs.statSync(BIG).size
@@ -382,8 +501,9 @@ function fetchLog(token, batchId) {
   await page.waitForSelector('ul li button', { timeout: 30000 })
   const uiListText = (await page.locator('ul li button').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim())
   const uiLeak = uiListText.filter((t) => t.includes(path.basename(OTHER_JAR)))
-  await page.screenshot({ path: path.join(SHOTS, 'qa060-07-item5-qa-view.png'), fullPage: true })
-  fs.writeFileSync(path.join(LOGS, 'item5-evidence.json'), JSON.stringify({ qaList: qaList.json, otherList: otherList.json, signOther }, null, 2))
+  await sanitizePage(page)
+  await page.screenshot({ path: path.join(SHOTS, 'qa060-09-item5-qa-view.png'), fullPage: true })
+  writeEvidence('item5-evidence.json', { qaList: qaList.json, otherList: otherList.json, signOther })
   record(
     'I5',
     '⑤ 他人记录不可见：列表不含、sign 404、UI 不显示',
@@ -391,7 +511,7 @@ function fetchLog(token, batchId) {
     `他人记录 id=${otherRecordId}；他人自己的列表=${otherList.json.results.length} 条（含本人记录）；` +
       `QA 列表(${qaNames.length} 条)=${qaNames.join(' | ')}（不含他人）；` +
       `QA 对他人记录 sign → HTTP ${signOther.status} ${JSON.stringify(signOther.json)}；QA 界面「最近上传」可见条数=${uiListText.length}，其中他人文件=${uiLeak.length}`,
-    'shots/qa060-07-item5-qa-view.png + logs/item5-evidence.json'
+    'shots/qa060-09-item5-qa-view.png + logs/item5-evidence.json'
   )
 
   const delOther = api('DELETE', `/api/admin/users/${otherId}`, null, adminToken)
@@ -445,7 +565,8 @@ function fetchLog(token, batchId) {
     .then(() => true)
     .catch(() => false)
   const cPut = cNet.filter((n) => n.m === 'PUT' && n.u.includes('r2.cloudflarestorage.com'))
-  await pageC.screenshot({ path: path.join(SHOTS, 'qa060-08-diag-csp-stripped.png'), fullPage: true })
+  await sanitizePage(pageC)
+  await pageC.screenshot({ path: path.join(SHOTS, 'qa060-10-diag-csp-stripped.png'), fullPage: true })
   let diagBatch = null
   if (cReady) {
     await pageC.fill('#batch-class-input', 'qa60.SparkProbe')
@@ -456,26 +577,26 @@ function fetchLog(token, batchId) {
     const bC = await respC[0].json().catch(() => null)
     const pollC = await pollBatch(bC.batch_id)
     const logC = await fetchLog(pollC.token, bC.batch_id)
-    fs.writeFileSync(path.join(LOGS, 'diag-csp-stripped.json'), JSON.stringify({ batch: bC, poll: pollC }, null, 2))
+    writeEvidence('diag-csp-stripped.json', { batch: bC, poll: pollC })
     diagBatch = {
       state: pollC.last && pollC.last.state,
       ok: pollC.last && pollC.last.state === 'success' && /QA60_PROBE_OK/.test(logC.join('\n')),
     }
   }
-  fs.writeFileSync(path.join(LOGS, 'diag-network.json'), JSON.stringify({ cNet, cFails }, null, 2))
+  writeEvidence('diag-network.json', { cNet, cFails })
   record(
     'D1',
-    '诊断：仅剥掉 SPA 的 CSP 头后，同一「本地上传」操作是否跑通（定位唯一拦路虎）',
+    '对照（非验收项）：剥掉 SPA 的 CSP 头后，同一「本地上传」操作是否同样跑通',
     cReady && cPut.length === 1 && !cFails.some((f) => f.e === 'csp') && diagBatch && diagBatch.ok,
     `剥掉 CSP 后：页面就绪=${cReady}，R2 PUT=${cPut.length} 次，csp 类失败请求=0（另有 ${cFails.length} 个 chunk 预加载被 net::ERR_ABORTED 中止，与上传无关）；` +
       `完整链路 create→PUT→complete→sign→提交全部发出，batch state=${diagBatch && diagBatch.state}`,
-    'shots/qa060-08-diag-csp-stripped.png + logs/diag-network.json + logs/diag-csp-stripped.json'
+    'shots/qa060-10-diag-csp-stripped.png + logs/diag-network.json + logs/diag-csp-stripped.json'
   )
   await ctxC.close()
 
-  fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ base: BASE, db: DB, jar: jarName, checks }, null, 2))
-  fs.writeFileSync(path.join(LOGS, 'network.json'), JSON.stringify({ netLog, apiCalls, failedReqs, badResponses }, null, 2))
-  fs.writeFileSync(path.join(LOGS, 'console.json'), JSON.stringify(consoleMsgs, null, 2))
+  fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify(redactDeep({ base: BASE, db: DB, jar: jarName, checks }), null, 2))
+  writeEvidence('network.json', { netLog, apiCalls, failedReqs, badResponses })
+  writeEvidence('console.json', consoleMsgs)
 
   const failed = checks.filter((c) => !c.pass)
   console.log(`\n=== 合计 ${checks.length} 项，通过 ${checks.length - failed.length}，失败 ${failed.length} ===`)
