@@ -9,26 +9,24 @@ import {
   idlePending,
   receivePage,
   removeRun,
-  runCancelNotice,
-  runHaltNotice,
   runningPending,
   settleRun,
   withCancelling,
-  type CancelNotice,
-  type HaltNotice,
+  abortRemaining as markAbortRemaining,
+  statementDone as markStatementDone,
+  statementStarted as markStatementStarted,
   type NotebookRunsState,
   type PendingRun,
   type RunOutcome,
+  type StatementItem,
 } from '../lib/runs'
 import type { StatementResult } from '../types'
 
 // Results of one saved run: being fetched, ready, hidden (the user lost access to its database)
-// or failed to load. `halted` and `cancelled` are the notices the run's own record earns (they are
-// stored with the run), so a run opened from history announces the same halt or cancellation as the
-// response that created it.
+// or failed to load.
 export type RunResults =
   | { status: 'loading' }
-  | { status: 'ready'; results: StatementResult[]; halted?: HaltNotice | null; cancelled?: CancelNotice | null }
+  | { status: 'ready'; results: StatementResult[] }
   | { status: 'denied' }
   | { status: 'failed' }
 
@@ -117,8 +115,6 @@ export function useNotebookRuns(activeId: string | null) {
           cacheResults(prev, selectedRunId, {
             status: 'ready',
             results: run.results,
-            halted: runHaltNotice(run, run.results),
-            cancelled: runCancelNotice(run),
           })
         )
       )
@@ -180,10 +176,37 @@ export function useNotebookRuns(activeId: string | null) {
   }, [activeId, patchNotebook, clearPending])
 
   const startRun = useCallback(
-    (nbId: string, databaseName: string, sql: string, statementCount: number) => {
-      commitPending(nbId, runningPending(databaseName, sql, statementCount))
+    (nbId: string, databaseName: string, statements: string[]) => {
+      commitPending(nbId, runningPending(databaseName, statements))
     },
     [commitPending]
+  )
+
+  // Rewrites one statement's live state in the pending run. Each writes through the pending ref so a
+  // stream event that lands right after another reads the latest state, not a render behind.
+  const patchStatement = useCallback(
+    (nbId: string, fn: (items: StatementItem[]) => StatementItem[]) => {
+      const current = pendingRef.current[nbId] ?? idlePending
+      if (!current.running) return
+      commitPending(nbId, { ...current, statements: fn(current.statements) })
+    },
+    [commitPending]
+  )
+
+  const statementStarted = useCallback(
+    (nbId: string, index: number) => patchStatement(nbId, (items) => markStatementStarted(items, index)),
+    [patchStatement]
+  )
+
+  const statementDone = useCallback(
+    (nbId: string, index: number, result: StatementResult) =>
+      patchStatement(nbId, (items) => markStatementDone(items, index, result)),
+    [patchStatement]
+  )
+
+  const abortRemaining = useCallback(
+    (nbId: string, fromIndex: number) => patchStatement(nbId, (items) => markAbortRemaining(items, fromIndex)),
+    [patchStatement]
   )
 
   const finishRun = useCallback(
@@ -193,12 +216,7 @@ export function useNotebookRuns(activeId: string | null) {
       if (!settled.accepted) return
       const run = settled.run
       if (run) {
-        // The notices ride with this run's results, so selecting it again shows them too
-        const halted = 'error' in outcome ? null : (outcome.halted ?? null)
-        const cancelled = 'error' in outcome ? null : (outcome.cancelled ?? null)
-        setResults((prev) =>
-          cacheResults(prev, run.id, { status: 'ready', results: settled.results, halted, cancelled })
-        )
+        setResults((prev) => cacheResults(prev, run.id, { status: 'ready', results: settled.results }))
         patchNotebook(nbId, (s) => addRun(s, run))
       }
       commitPending(nbId, settled.pending)
@@ -243,13 +261,9 @@ export function useNotebookRuns(activeId: string | null) {
     selectedResults,
     running: activePending.running,
     cancelling: activePending.cancelling,
-    runningDatabaseName: activePending.databaseName,
-    runningSql: activePending.sql,
-    runningStatementCount: activePending.statementCount,
     runError: activePending.error,
     transient: activePending.transient,
-    transientHalted: activePending.halted,
-    transientCancelled: activePending.cancelled,
+    pendingStatements: activePending.statements,
     selectRun,
     loadMore,
     deleteRun,
@@ -257,6 +271,9 @@ export function useNotebookRuns(activeId: string | null) {
     startRun,
     finishRun,
     setCancelling,
+    statementStarted,
+    statementDone,
+    abortRemaining,
     forgetNotebook,
   }
 }

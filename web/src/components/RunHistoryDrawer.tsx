@@ -10,6 +10,7 @@ import {
 } from '../lib/drawerWidth'
 import { stripLeadingCommentsForDisplay } from '../lib/sql'
 import { timeAgo } from '../lib/time'
+import { completedStatements } from '../lib/runs'
 import type { RunResults } from '../hooks/useNotebookRuns'
 import type { NotebookRunSummary } from '../types'
 import ResultsPanel from './ResultsPanel'
@@ -473,7 +474,7 @@ export default function RunHistoryDrawer({
                     {selectedResults?.status === 'ready' ? (
                       <div className="min-h-0 flex-1 overflow-hidden">
                         <ResultsPanel
-                          results={selectedResults.results}
+                          statements={completedStatements(selectedResults.results, selectedRun.statement_count)}
                           activeIndex={resultIdx}
                           onSelectIndex={setResultIdx}
                         />

@@ -46,7 +46,7 @@ import { ApiError, databasesApi, queryApi } from '../lib/api'
 import { knocksBack } from '../lib/connection-state'
 import { sqlLightFunctionCalls, sqlLightHighlighting } from '../lib/editor-highlight'
 import { errorCodeText, sparkErrorKind } from '../lib/error-copy'
-import { cancelNotice, haltNotice } from '../lib/runs'
+import { completedStatements } from '../lib/runs'
 import { missingSessionDatabase } from '../lib/session-database'
 import {
   connectedProfileOf,
@@ -143,36 +143,27 @@ export default function QueryPage() {
   const {
     running,
     cancelling,
-    runningDatabaseName,
-    runningSql,
-    runningStatementCount,
     runError,
     transient,
-    transientHalted,
-    transientCancelled,
+    pendingStatements,
     selectedRun,
     selectedResults,
     startRun,
     finishRun,
     setCancelling,
+    statementStarted: markStatementStarted,
+    statementDone: markStatementDone,
+    abortRemaining: markAbortRemaining,
   } = runs
-  const statementResults: StatementResult[] =
-    transient ?? (selectedResults?.status === 'ready' ? selectedResults.results : [])
-  // A halted batch announces itself in the results area: the response's halted flag (a saved run's
-  // record carries it too, so a run opened from history shows the same line)
-  const shownHalted = transient
-    ? transientHalted
-    : selectedResults?.status === 'ready'
-      ? (selectedResults.halted ?? null)
-      : null
-  // A cancelled run does the same, with the engine's caveat when the response that produced it
-  // knows the engine (a run opened from history keeps only the flag)
-  const shownCancelled = transient
-    ? transientCancelled
-    : selectedResults?.status === 'ready'
-      ? (selectedResults.cancelled ?? null)
-      : null
-  const [activeResultIdx, setActiveResultIdx] = useState(0)
+  const [activeResultIdx, setActiveResultIdx] = useState<number | null>(null)
+  // The per-statement list the results panel shows: the live/transient run in flight, or the
+  // selected saved run's completed statements (the skipped tail padded as not-run).
+  const statementItems =
+    running || transient !== null
+      ? pendingStatements
+      : selectedRun && selectedResults?.status === 'ready'
+        ? completedStatements(selectedResults.results, selectedRun.statement_count)
+        : []
   // Failures outside a query run (loading databases, deleting a notebook, managing saved runs)
   const [pageError, setPageError] = useState('')
   const [showRunHistory, setShowRunHistory] = useState(false)
@@ -283,8 +274,8 @@ export default function QueryPage() {
     const executionId = crypto.randomUUID()
     const controller = new AbortController()
     executions.current.set(nbId, { id: executionId, controller })
-    startRun(nbId, db.name, statements[0]!, statements.length)
-    setActiveResultIdx(0)
+    startRun(nbId, db.name, statements)
+    setActiveResultIdx(null)
 
     // A saved run (one the server names and numbers) goes into the notebook's run list
     const summary = (
@@ -313,10 +304,17 @@ export default function QueryPage() {
           }
         : null
 
+    // The first statement that lands a result (success or error) becomes the selected one, so the
+    // main area shows it without a click. A cancelled entry has nothing to show, so it never selects.
+    const autoSelect = (index: number, result: StatementResult) => {
+      if (!result.cancelled) setActiveResultIdx((prev) => prev ?? index)
+    }
+
     try {
       if (statements.length === 1) {
         // Single statement — use existing endpoint
         const stmt = statements[0]!
+        markStatementStarted(nbId, 0)
         try {
           const res = await queryApi.execute(
             {
@@ -340,10 +338,11 @@ export default function QueryPage() {
                 changes: res.meta?.changes,
                 truncated: res.truncated,
               }
+          markStatementDone(nbId, 0, entry)
+          autoSelect(0, entry)
           finishRun(nbId, {
             run: summary(res, [entry]),
             results: [entry],
-            cancelled: res.cancelled ? cancelNotice(db.kind ?? 'sqlite') : null,
           })
           if (!res.cancelled) rememberSessionUse([{ sql: stmt }])
         } catch (err) {
@@ -361,6 +360,8 @@ export default function QueryPage() {
             ...(typeof body.inflight === 'number' ? { inflight: body.inflight } : {}),
             ...(typeof body.epoch === 'number' ? { epoch: body.epoch } : {}),
           }
+          markStatementDone(nbId, 0, entry)
+          autoSelect(0, entry)
           // A statement that ran and failed is saved too; the error response names the run
           finishRun(nbId, { run: summary(body, [entry]), results: [entry] })
           // A rebuilt environment loses the session: drop the connection and ask to reconnect. A
@@ -385,8 +386,8 @@ export default function QueryPage() {
           }
         }
       } else {
-        // Multiple statements — use batch endpoint
-        const res = await queryApi.executeBatch(
+        // Multiple statements — stream the batch and drive the per-statement state machine
+        const events = await queryApi.executeBatch(
           {
             databaseId: db.id,
             statements,
@@ -397,16 +398,30 @@ export default function QueryPage() {
           },
           controller.signal
         )
-        finishRun(nbId, {
-          run: summary(res, res.results),
-          results: res.results,
-          halted: haltNotice(res.halted, res.results, statements.length),
-          cancelled: res.cancelled ? cancelNotice(db.kind ?? 'sqlite') : null,
-        })
-        rememberSessionUse(res.results)
+        let started: { run_id?: string; seq?: number; executed_at?: number } = {}
+        const results: StatementResult[] = []
+        for await (const ev of events) {
+          if (ev.type === 'started') {
+            started = { run_id: ev.run_id, seq: ev.seq, executed_at: ev.executed_at }
+          } else if (ev.type === 'statement_started') {
+            markStatementStarted(nbId, ev.index)
+          } else if (ev.type === 'statement_done') {
+            results.push(ev.result)
+            markStatementDone(nbId, ev.index, ev.result)
+            autoSelect(ev.index, ev.result)
+            // A failure or a cancellation ends the batch here: the never-started tail is now not-run.
+            if (ev.result.error || ev.result.cancelled) markAbortRemaining(nbId, ev.index + 1)
+          } else if (ev.type === 'done') {
+            finishRun(nbId, {
+              run: summary({ ...started, cancelled: ev.cancelled }, results),
+              results,
+            })
+          }
+        }
+        rememberSessionUse(results)
         // A batch's entries carry the state codes one by one; a rebuilt environment ends the
         // session exactly as a single statement does.
-        if (res.results.some((r) => r.code === 'context_rebuilt')) {
+        if (results.some((r) => r.code === 'context_rebuilt')) {
           knockBack(db.id)
           setContextRebuilt(true)
         }
@@ -438,6 +453,9 @@ export default function QueryPage() {
     isConnected,
     startRun,
     finishRun,
+    markStatementStarted,
+    markStatementDone,
+    markAbortRemaining,
     knockBack,
     sessionDatabaseOf,
     rememberSessionDatabase,
@@ -997,16 +1015,11 @@ export default function QueryPage() {
             )}
             <QueryResults
               running={running}
-              runningDatabaseName={runningDatabaseName}
-              runningSql={runningSql}
-              runningStatementCount={runningStatementCount}
-              cancelled={shownCancelled}
+              cancelling={cancelling}
               runError={runError}
               transient={transient}
-              halted={shownHalted}
+              statements={statementItems}
               selectedRun={selectedRun}
-              selectedResults={selectedResults}
-              results={statementResults}
               activeIndex={activeResultIdx}
               onSelectIndex={setActiveResultIdx}
               runList={runs.list}
