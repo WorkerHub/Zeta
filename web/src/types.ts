@@ -76,6 +76,30 @@ export interface LivyBatchLog {
   archived?: boolean
 }
 
+// A Spark jar upload as listed by GET /api/jars/uploads (most recent first, own + unexpired only).
+export interface JarUploadSummary {
+  id: string
+  filename: string
+  size_bytes: number
+  expires_at: number
+  created_at: number
+}
+
+// A Spark jar upload record returned by create/complete (carries the client-computed sha256).
+export interface JarUploadRecord {
+  id: string
+  filename: string
+  size_bytes: number
+  sha256: string
+  expires_at: number
+}
+
+// POST /api/jars/uploads: either the same account already has this exact file (reuse), or a fresh
+// presigned PUT URL + object key is returned for the browser to upload to R2 directly.
+export type JarUploadCreateResponse =
+  | { reused: true; record: JarUploadRecord }
+  | { reused: false; upload_url: string; key: string }
+
 // A Cloudflare account D1 database as returned by GET /admin/d1/databases
 export interface CfD1Database {
   uuid: string

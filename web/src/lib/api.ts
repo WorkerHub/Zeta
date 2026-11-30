@@ -7,6 +7,9 @@ import type {
   DatabaseGrant,
   DbKind,
   JarRef,
+  JarUploadCreateResponse,
+  JarUploadRecord,
+  JarUploadSummary,
   LivyBatch,
   LivyBatchLog,
   Notebook,
@@ -617,4 +620,28 @@ export const livyApi = {
       `/databases/${encodeURIComponent(databaseId)}/livy/batches/${encodeURIComponent(String(batchId))}`,
       { method: 'DELETE' }
     ),
+}
+
+// ── Spark 作业 jar 本地上传（#58/#66 冻结契约 /api/jars/*） ──────────────────────────
+// 账号级（不绑定具体 Spark 数据库）。上传直传 R2 由调用方用 putToUploadUrl 完成，这里只
+// 消费预检、登记与现签下载链接三个端点。
+export const jarsApi = {
+  listUploads: () => apiFetch<{ results: JarUploadSummary[] }>('/jars/uploads'),
+
+  createUpload: (body: { filename: string; size: number; sha256: string }) =>
+    apiFetch<JarUploadCreateResponse>('/jars/uploads', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  completeUpload: (body: { key: string; filename: string; size: number; sha256: string }) =>
+    apiFetch<JarUploadRecord>('/jars/uploads/complete', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  signUpload: (id: string) =>
+    apiFetch<{ download_url: string; expires_at: number }>(`/jars/uploads/${encodeURIComponent(id)}/sign`, {
+      method: 'POST',
+    }),
 }
