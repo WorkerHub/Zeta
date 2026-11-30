@@ -182,6 +182,47 @@ describe('jar upload endpoints POST /api/jars/uploads', () => {
   })
 })
 
+describe('jar upload endpoint GET /api/jars/uploads', () => {
+  it("lists only the caller's unexpired records, newest first, with the frozen-contract fields", async () => {
+    const { env, sqlite } = await createEnv()
+    sqlite.exec(`
+      INSERT INTO spark_jar_uploads (id, user_id, key, filename, size_bytes, sha256, expires_at, created_at)
+      VALUES
+        ('r1', 'u1', 'uploads/r1.jar', 'a.jar', 10, '${SHA}', 9999999999, 100),
+        ('r2', 'u1', 'uploads/r2.jar', 'b.jar', 20, '${SHA}', 9999999999, 200),
+        ('r3', 'u1', 'uploads/r3.jar', 'expired.jar', 30, '${SHA}', 1, 300),
+        ('r4', 'u2', 'uploads/r4.jar', 'other.jar', 40, '${SHA}', 9999999999, 400);
+    `)
+
+    const res = await callWorker(env, '/api/jars/uploads', { headers: await bearer(env, 'u1') })
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { results: Array<Record<string, unknown>> }
+    expect(body.results).toHaveLength(2)
+    expect(body.results[0]).toEqual({
+      id: 'r2',
+      filename: 'b.jar',
+      size_bytes: 20,
+      expires_at: 9999999999,
+      created_at: 200,
+    })
+    expect(body.results[1]).toEqual({
+      id: 'r1',
+      filename: 'a.jar',
+      size_bytes: 10,
+      expires_at: 9999999999,
+      created_at: 100,
+    })
+    // 契约字段恰好这五个，不泄漏 sha256 / key / user_id。
+    expect(Object.keys(body.results[0]!).sort()).toEqual(['created_at', 'expires_at', 'filename', 'id', 'size_bytes'])
+
+    // 他人记录不可见：u2 只看到自己的记录。
+    const other = await callWorker(env, '/api/jars/uploads', { headers: await bearer(env, 'u2') })
+    const otherBody = (await other.json()) as { results: Array<{ id: string }> }
+    expect(otherBody.results).toHaveLength(1)
+    expect(otherBody.results[0]!.id).toBe('r4')
+  })
+})
+
 describe('jar upload helpers', () => {
   it('validates filenames and sha256', () => {
     expect(isSafeJarFilename('app.jar')).toBe(true)
