@@ -88,6 +88,9 @@ In your GitHub repo → **Settings → Secrets and variables → Actions**:
 | `CLOUDFLARE_API_TOKEN` | The API token from Step 1 — used for Wrangler deploy authentication **and** at runtime to list and query the D1 databases you add in the admin panel, so it needs **D1 → Edit** permission (account-scoped) |
 | `JWT_SECRET` | Any random 64-char string — e.g. `openssl rand -hex 32` |
 | `SETUP_SECRET` | Any random string — e.g. `openssl rand -hex 16` |
+| `R2_JAR_BUCKET` | *(Optional, default `zeta`.)* The R2 bucket name for Spark jar uploads. Injected into `wrangler.toml`'s `[[r2_buckets]]` and `[vars] R2_JAR_BUCKET` at deploy time — create a bucket named `zeta` to get started, or set this to a custom name; the real bucket name never appears in public code. |
+| `R2_ACCESS_KEY_ID` | R2 API token Access Key ID (required, **Object Read & Write**) — used to presign the S3 SigV4 upload/download URLs. |
+| `R2_SECRET_ACCESS_KEY` | R2 API token Secret Access Key (required, **Object Read & Write**) — used to presign the S3 SigV4 upload/download URLs. |
 
 **Variables** (plain-text, for non-sensitive IDs):
 
@@ -100,11 +103,13 @@ In your GitHub repo → **Settings → Secrets and variables → Actions**:
 | `ALLOW_APP_DB_AS_TARGET` | *(Optional, default off — leave unset or empty for off.)* Injected into `wrangler.toml` at deploy time. Set to exactly `true` to allow Zeta's own app database to be added and queried as a target — for deployments that share one D1 database between Zeta and other projects. Any other value keeps the app database excluded. While enabled the app database is guarded: its effective permission is capped at `write` (destructive statements like `DROP`/`TRUNCATE` are always rejected and `write_drop` cannot be granted on it), and its internal tables (`users`, `settings`, `notebooks`, … everything `TABLE_PREFIX` resolves to, plus the `_<prefix>_schema_migrations` migration ledger) are read-only — including for admins. Write statements whose target table cannot be determined are rejected. |
 | `LIVY_JARS_DIR` | *(Optional, default `/data/jars`.)* Injected into `wrangler.toml` at deploy time — a plain Variable, **not a secret**. The whitelist directory under which a bare Livy submit `file` (a jar name with no `://` scheme and no leading `/`) is resolved before being forwarded to Spark Livy. Changing it needs a redeploy. |
 
+> **R2 CORS:** the Spark-jar browser upload goes directly to `*.r2.cloudflarestorage.com`, so the bucket needs a CORS rule allowing the app origin with `PUT` and `Content-Type` — otherwise the browser blocks the direct upload.
+
 ---
 
 ### Step 3 — Configure Cloudflare Worker secrets & variables
 
-The three Worker secrets `JWT_SECRET`, `SETUP_SECRET` and `CLOUDFLARE_API_TOKEN` (the same token the workflow uses for deploy authentication, so it needs **D1 → Edit**) are injected at deploy time from the **GitHub Secrets** you set in Step 2 (the deploy workflow passes them to `wrangler deploy --secrets-file`) — do **not** set them here. The remaining values are deployment-specific and set **directly in the Cloudflare dashboard**, not in GitHub. `APP_URL` is a Cloudflare **Worker Variable** (dashboard, type *Text*) — **not a GitHub Secret**.
+The Worker secrets `JWT_SECRET`, `SETUP_SECRET`, `CLOUDFLARE_API_TOKEN`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` (`CLOUDFLARE_API_TOKEN` is the token the workflow uses for deploy authentication, so it needs **D1 → Edit**; `R2_ACCESS_KEY_ID`/`R2_SECRET_ACCESS_KEY` are a dedicated R2 API token with **Object Read & Write**) are injected at deploy time from the **GitHub Secrets** you set in Step 2 (the deploy workflow passes them to `wrangler deploy --secrets-file`) — do **not** set them here. The remaining values are deployment-specific and set **directly in the Cloudflare dashboard**, not in GitHub. `APP_URL` is a Cloudflare **Worker Variable** (dashboard, type *Text*) — **not a GitHub Secret**.
 
 Go to **Workers & Pages → zeta → Settings → Variables and Secrets**:
 
@@ -325,6 +330,9 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 | `CLOUDFLARE_API_TOKEN` | Secret | Wrangler deploy authentication **and** runtime D1 API access — lists and queries the D1 databases added in the admin panel (needs `D1 → Edit` permission) |
 | `JWT_SECRET` | Secret | Signs access + refresh JWTs (HS256) |
 | `SETUP_SECRET` | Secret | Protects `POST /api/setup` |
+| `R2_JAR_BUCKET` | Secret | *(Optional, default `zeta`.)* R2 bucket name for Spark jar uploads; injected into `[[r2_buckets]]` and `[vars] R2_JAR_BUCKET` at deploy time (never in public code) |
+| `R2_ACCESS_KEY_ID` | Secret | Dedicated R2 API token Access Key ID (Object Read & Write) for S3 SigV4 presign |
+| `R2_SECRET_ACCESS_KEY` | Secret | Dedicated R2 API token Secret Access Key (Object Read & Write) for S3 SigV4 presign |
 | `CLOUDFLARE_ACCOUNT_ID` | Variable | Cloudflare account ID |
 | `D1_DATABASE_NAME` | Variable | D1 database name (e.g. `zeta-db`) |
 | `D1_DATABASE_ID` | Variable | D1 database ID |

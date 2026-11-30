@@ -44,6 +44,7 @@ describe('getMigrations', () => {
       'schema_v10',
       'schema_v11',
       'schema_v12',
+      'schema_v13',
     ])
     expect(migrations[0]!.sql).not.toMatch(/PRAGMA/)
     expect(migrations[0]!.sql).not.toMatch(/\bALTER TABLE\b/)
@@ -124,7 +125,8 @@ describe('getMigrations', () => {
         !n.endsWith('_executions') &&
         !n.endsWith('_spark_config_profiles') &&
         !n.endsWith('_spark_instance_configs') &&
-        !n.endsWith('_livy_batches')
+        !n.endsWith('_livy_batches') &&
+        !n.endsWith('_spark_jar_uploads')
     )) {
       expect(sql).toContain(name)
     }
@@ -170,6 +172,19 @@ describe('getMigrations', () => {
       'CREATE TABLE IF NOT EXISTS waker_executions ('
     )
   })
+
+  it('creates the spark jar uploads registry, prefix-aware and additive', () => {
+    const sql = getMigrations(env('ZETA')).find((m) => m.name === 'schema_v13')!.sql
+    expect(sql).toContain('CREATE TABLE IF NOT EXISTS ZETA_spark_jar_uploads (')
+    expect(sql).toContain('key TEXT NOT NULL UNIQUE')
+    expect(sql).toContain('idx_ZETA_spark_jar_uploads_user_sha')
+    expect(sql).toContain('idx_ZETA_spark_jar_uploads_expires')
+    // Additive only: nothing is dropped, renamed or rewritten
+    expect(sql).not.toMatch(/\b(DROP|RENAME)\b/i)
+    expect(getMigrations(env('')).find((m) => m.name === 'schema_v13')!.sql).toContain(
+      'CREATE TABLE IF NOT EXISTS spark_jar_uploads ('
+    )
+  })
 })
 
 describe('schema_v1 applied to a real database', () => {
@@ -185,7 +200,8 @@ describe('schema_v1 applied to a real database', () => {
             !t.endsWith('_executions') &&
             !t.endsWith('_spark_config_profiles') &&
             !t.endsWith('_spark_instance_configs') &&
-            !t.endsWith('_livy_batches')
+            !t.endsWith('_livy_batches') &&
+            !t.endsWith('_spark_jar_uploads')
         )
         .sort()
     )

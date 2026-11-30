@@ -10,6 +10,7 @@ CF_ACCOUNT_ID = "CF_ACCOUNT_ID_PLACEHOLDER"
 ZETA_APP_DB_ID = "ZETA_APP_DB_ID_PLACEHOLDER"
 ALLOW_APP_DB_AS_TARGET = "ALLOW_APP_DB_AS_TARGET_PLACEHOLDER"
 LIVY_JARS_DIR = "LIVY_JARS_DIR_PLACEHOLDER"
+R2_JAR_BUCKET = "R2_JAR_BUCKET_VAR_PLACEHOLDER"
 
 [triggers]
 crons = []
@@ -29,11 +30,20 @@ database_id   = "D1_DATABASE_ID_PLACEHOLDER"
 binding = "KV"
 id = "KV_NAMESPACE_ID_PLACEHOLDER"
 
+[[r2_buckets]]
+binding = "SPARK_JARS"
+bucket_name = "R2_BUCKET_NAME_PLACEHOLDER"
+
 # Secrets – set via dashboard or `wrangler secret put`:
 #   JWT_SECRET        – random 64-char string
 #   ENCRYPTION_KEY    – 64-char hex (32 bytes) for AES-GCM TOTP encryption
 #   SETUP_SECRET      – random string used to protect POST /api/setup
 #   CLOUDFLARE_API_TOKEN   – API token with "D1 → Edit" permission (lists + queries target D1s)
+#   R2_ACCESS_KEY_ID      – R2 API token access key id (S3 SigV4 presign)
+#   R2_SECRET_ACCESS_KEY  – R2 API token secret access key (S3 SigV4 presign)
+#   R2_JAR_BUCKET         – optional R2 bucket name; defaults to `zeta` when unset. Injected
+#                           into [[r2_buckets]] and [vars] R2_JAR_BUCKET at deploy time by
+#                           patch-wrangler.mjs so the binding and presign path stay in sync.
 #
 # Vars – injected into [vars] above at deploy time by scripts/patch-wrangler.mjs from GitHub
 # repo Variables. LIVY_JARS_DIR is optional: when the Variable is missing or blank, the deploy
