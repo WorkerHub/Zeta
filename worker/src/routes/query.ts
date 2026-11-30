@@ -664,6 +664,23 @@ query.post('/', async (c) => {
 
 // ── POST /api/query/batch ─────────────────────────────────────────────────────
 
+// The frozen NDJSON event contract for POST /api/query/batch. Each line is one JSON event,
+// discriminated by the `type` key — the frontend (#79) reads the same key, so a change here must
+// travel with the frontend. `result` is the StatementResult shape a saved run stores, plus the Spark
+// state codes a batch entry may carry (§7.6).
+type BatchStatementResult = RunStatement & {
+  code?: SparkErrorCode
+  key?: string
+  inflight?: number
+  epoch?: number
+}
+
+type BatchStreamEvent =
+  | { type: 'started'; statementCount: number; run_id: string | null; seq: number | null; executed_at: number }
+  | { type: 'statement_started'; index: number }
+  | { type: 'statement_done'; index: number; result: BatchStatementResult }
+  | { type: 'done'; halted: boolean; cancelled: boolean }
+
 query.post('/batch', async (c) => {
   const body = await c.req
     .json<{
@@ -799,7 +816,7 @@ query.post('/batch', async (c) => {
       // "n more statements not run"). Blank lines never run, so they are not counted.
       const statementCount = statements.filter((x) => x.trim()).length
 
-      const emit = (event: Record<string, unknown>) => {
+      const emit = (event: BatchStreamEvent) => {
         controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
       }
 
@@ -904,12 +921,7 @@ query.post('/batch', async (c) => {
               .run()
           )
 
-          const entry = { sql, results: stmtResult, duration_ms: duration } as RunStatement & {
-            code?: SparkErrorCode
-            key?: string
-            inflight?: number
-            epoch?: number
-          }
+          const entry = { sql, results: stmtResult, duration_ms: duration } as BatchStatementResult
           if (changes !== undefined) entry.changes = changes
           if (errorMsg) entry.error = errorMsg
           if (errorCode) entry.code = errorCode
@@ -955,10 +967,17 @@ query.post('/batch', async (c) => {
         emit({ type: 'done', halted, cancelled })
         controller.close()
       } finally {
-        await executor.close()
-        if (execution) {
-          await finishExecution(c.env, execution, cancelled ? 'cancelled' : failed ? 'error' : 'ok')
-        }
+        // The response is already finished when the stream closes: keep the executor release and the
+        // execution's final state alive through waitUntil, exactly like the history and saveRun work
+        // above — a Workers isolate may otherwise be reclaimed as soon as the body ends.
+        c.executionCtx.waitUntil(
+          (async () => {
+            await executor.close()
+            if (execution) {
+              await finishExecution(c.env, execution, cancelled ? 'cancelled' : failed ? 'error' : 'ok')
+            }
+          })()
+        )
       }
     },
   })
