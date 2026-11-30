@@ -63,6 +63,7 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
   const [livyPlatformToken, setLivyPlatformToken] = useState('')
   const [historyUrl, setHistoryUrl] = useState('')
   const [historyPlatformToken, setHistoryPlatformToken] = useState('')
+  const [workerUrl, setWorkerUrl] = useState('')
   const [testState, setTestState] = useState<ConnectionTestState>('idle')
   const [testedSignature, setTestedSignature] = useState<string | null>(null)
   const [testError, setTestError] = useState('')
@@ -93,6 +94,7 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
     setLivyPlatformToken('')
     setHistoryUrl('')
     setHistoryPlatformToken('')
+    setWorkerUrl('')
     invalidateTest()
     setFormError('')
   }
@@ -136,6 +138,10 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
     setHistoryPlatformToken(next)
   }
 
+  function changeWorkerUrl(next: string) {
+    setWorkerUrl(next)
+  }
+
   async function testConnection() {
     if (testState === 'testing' || !isConnectionKind(activeKind)) return
     const signature = connectionSignature({ kind: activeKind, url, platformToken, appToken })
@@ -174,6 +180,7 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
     livyPlatformToken,
     historyUrl,
     historyPlatformToken,
+    workerUrl,
   }
   const canSave = canSaveForm({
     mode,
@@ -286,6 +293,7 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
             livyPlatformToken={livyPlatformToken}
             historyUrl={historyUrl}
             historyPlatformToken={historyPlatformToken}
+            workerUrl={workerUrl}
             editing={editing}
             testState={testState}
             testError={testError}
@@ -299,6 +307,7 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
             onLivyPlatformTokenChange={changeLivyPlatformToken}
             onHistoryUrlChange={changeHistoryUrl}
             onHistoryPlatformTokenChange={changeHistoryPlatformToken}
+            onWorkerUrlChange={changeWorkerUrl}
             onTest={testConnection}
           />
         ) : (

@@ -24,6 +24,8 @@ interface Props {
   historyUrl?: string
   /** Spark only: optional History Server platform token. */
   historyPlatformToken?: string
+  /** Spark only: optional Worker UI publish link (the full `?_token=` link). */
+  workerUrl?: string
   testState: ConnectionTestState
   /** Error text of a failed test, shown verbatim unless it carries a translatable code. */
   testError: string
@@ -38,6 +40,7 @@ interface Props {
   onLivyPlatformTokenChange?: (token: string) => void
   onHistoryUrlChange?: (url: string) => void
   onHistoryPlatformTokenChange?: (token: string) => void
+  onWorkerUrlChange?: (url: string) => void
   onTest: () => void
   /**
    * Editing a saved registration: the stored values never come back, so every field starts empty
@@ -56,6 +59,7 @@ type Field =
   | 'livyPlatform'
   | 'historyUrl'
   | 'historyPlatform'
+  | 'workerUrl'
 
 function RevealToggle({ revealed, label, onToggle }: { revealed: boolean; label: string; onToggle: () => void }) {
   return (
@@ -88,6 +92,7 @@ export default function ConnectionStringFields({
   livyPlatformToken = '',
   historyUrl = '',
   historyPlatformToken = '',
+  workerUrl = '',
   testState,
   testError,
   testInfo,
@@ -100,6 +105,7 @@ export default function ConnectionStringFields({
   onLivyPlatformTokenChange,
   onHistoryUrlChange,
   onHistoryPlatformTokenChange,
+  onWorkerUrlChange,
   onTest,
   editing = false,
 }: Props) {
@@ -114,6 +120,7 @@ export default function ConnectionStringFields({
     livyPlatform: false,
     historyUrl: false,
     historyPlatform: false,
+    workerUrl: false,
   })
   const toggle = (field: Field) => setRevealed((current) => ({ ...current, [field]: !current[field] }))
   const testing = testState === 'testing'
@@ -395,6 +402,29 @@ export default function ConnectionStringFields({
               {t('admin_db.history_pair_hint')}
             </p>
           )}
+
+          <div className="space-y-2 pt-1">
+            <label htmlFor="db-worker-url" className="label">
+              {t('admin_db.worker_url')}
+            </label>
+            <div className="relative">
+              <input
+                id="db-worker-url"
+                type={revealed.workerUrl ? 'text' : 'password'}
+                className="input pr-11 font-mono text-caption"
+                value={workerUrl}
+                onChange={(e) => onWorkerUrlChange?.(e.target.value)}
+                placeholder={t(editing ? 'admin_db.connection_unchanged' : 'admin_db.worker_url_placeholder')}
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <RevealToggle
+                revealed={revealed.workerUrl}
+                label={revealed.workerUrl ? t('admin_db.hide_connection_url') : t('admin_db.show_connection_url')}
+                onToggle={() => toggle('workerUrl')}
+              />
+            </div>
+          </div>
         </>
       )}
 

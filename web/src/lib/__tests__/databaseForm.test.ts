@@ -10,6 +10,7 @@ import {
   sparkLivyTouched,
   sparkUiPairValid,
   sparkUiTouched,
+  workerUrlTouched,
 } from '../database-form'
 import { connectionSignature } from '../connection-string'
 
@@ -60,6 +61,17 @@ describe('sparkHistoryTouched', () => {
   it('is true when either History Server field has text', () => {
     expect(sparkHistoryTouched({ ...untouched, historyUrl: 'https://history.example.com' })).toBe(true)
     expect(sparkHistoryTouched({ ...untouched, historyPlatformToken: 'token' })).toBe(true)
+  })
+})
+
+describe('workerUrlTouched', () => {
+  it('is false while the publish link stays blank', () => {
+    expect(workerUrlTouched(untouched)).toBe(false)
+    expect(workerUrlTouched({ ...untouched, workerUrl: '   ' })).toBe(false)
+  })
+
+  it('is true once the publish link has text', () => {
+    expect(workerUrlTouched({ ...untouched, workerUrl: 'https://worker-ui.example.com/?_token=t' })).toBe(true)
   })
 })
 
@@ -483,6 +495,35 @@ describe('connectionPatch', () => {
         historyPlatformToken: '',
       })
     ).toBe(null)
+  })
+
+  it('includes the trimmed Worker UI publish link when present', () => {
+    expect(
+      connectionPatch('spark', {
+        url: 'https://spark.example.com',
+        platformToken: 'p',
+        appToken: 'a',
+        workerUrl: ' https://worker-ui.example.com/?_token=t ',
+      })
+    ).toEqual({
+      connection_url: 'https://spark.example.com',
+      platform_token: 'p',
+      app_token: 'a',
+      worker_ui_url: 'https://worker-ui.example.com/?_token=t',
+    })
+  })
+
+  it('sends only the Worker UI publish link in edit mode when the connection is untouched', () => {
+    expect(
+      connectionPatch('spark', {
+        url: '',
+        platformToken: '',
+        appToken: '',
+        workerUrl: 'https://worker-ui.example.com/?_token=t',
+      })
+    ).toEqual({
+      worker_ui_url: 'https://worker-ui.example.com/?_token=t',
+    })
   })
 })
 
