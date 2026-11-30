@@ -9,7 +9,6 @@ import {
   probeSparkHealth,
   QUERY_HEALTH,
   QUERY_TIMEOUT_MS,
-  SPARK_APP_TOKEN_MESSAGE,
   SPARK_PUBLISH_TOKEN_MESSAGE,
   SPARK_STARTING_MESSAGE,
   SPARK_STARTUP_KEY_MESSAGE,
@@ -19,12 +18,11 @@ import {
 } from '../spark-executor'
 
 // The published port is replaced by a scripted `fetch`: these tests check what the executor sends
-// (URL, both tokens, the JSON body) and what it makes of each failure shape the spike recorded.
+// (URL, the token, the JSON body) and what it makes of each failure shape the spike recorded.
 
 const ACCESS: SparkAccess = {
   url: 'https://spark-3f9a.publish.example.dev',
   platform_token: 'platform-token-abc',
-  app_token: 'app-token-xyz',
 }
 
 const STOPPED_BODY =
@@ -127,7 +125,7 @@ describe('probeSparkHealth', () => {
 })
 
 describe('openSparkSession', () => {
-  it('sends one statement with both tokens and maps columns onto objects', async () => {
+  it('sends one statement with the platform token and maps columns onto objects', async () => {
     script.push(healthOk(), queryOk({ columns: ['a', 'b'], rows: [[1], [2, 3]] }))
     const session = await openSparkSession(ACCESS)
     const result = await session.run('select * from t', 'read', 5000)
@@ -146,7 +144,6 @@ describe('openSparkSession', () => {
     expect(calls[1]!.init.method).toBe('POST')
     expect(calls[1]!.init.headers).toMatchObject({
       Authorization: `Bearer ${ACCESS.platform_token}`,
-      'X-Auth-Token': ACCESS.app_token,
       'Content-Type': 'application/json',
     })
     expect(JSON.parse(String(calls[1]!.init.body))).toEqual({ sql: 'select * from t', maxRows: 5000 })
@@ -250,20 +247,26 @@ describe('openSparkSession', () => {
     expect(error).toMatchObject({ kind: 'sql', code: 'spark_sql', message: 'empty sql' })
   })
 
-  it('tells the rejected layers apart by content type', async () => {
-    // The service rejects the application token with JSON…
+  it('classifies a rejected token on the query path as the publish address, JSON or plain', async () => {
     script.push(healthOk(), json({ error: 'unauthorized' }, 401))
     const session = await openSparkSession(ACCESS)
-    const app = await session.run('select 1', 'read', 1).catch((err) => err)
-    expect(app).toMatchObject({ kind: 'auth', code: 'spark_app_token', message: SPARK_APP_TOKEN_MESSAGE })
+    const jsonRejection = await session.run('select 1', 'read', 1).catch((err) => err)
+    expect(jsonRejection).toMatchObject({
+      kind: 'auth',
+      code: 'spark_publish_token',
+      message: SPARK_PUBLISH_TOKEN_MESSAGE,
+    })
 
-    // …the publish proxy with plain text
     script.length = 0
     calls.length = 0
     script.push(healthOk(), text(PRIVATE_BODY, 401))
     const second = await openSparkSession(ACCESS)
-    const publish = await second.run('select 1', 'read', 1).catch((err) => err)
-    expect(publish).toMatchObject({ kind: 'auth', code: 'spark_publish_token', message: SPARK_PUBLISH_TOKEN_MESSAGE })
+    const plainRejection = await second.run('select 1', 'read', 1).catch((err) => err)
+    expect(plainRejection).toMatchObject({
+      kind: 'auth',
+      code: 'spark_publish_token',
+      message: SPARK_PUBLISH_TOKEN_MESSAGE,
+    })
     expect(calls).toHaveLength(2)
   })
 
@@ -297,14 +300,13 @@ describe('openSparkSession', () => {
     expect(error).toMatchObject({ kind: 'transport', code: 'spark_transport' })
   })
 
-  it('redacts the URL and both tokens and cuts the detail at 1500 characters', async () => {
-    const leaked = `failure at ${ACCESS.url} token ${ACCESS.app_token} platform ${ACCESS.platform_token} ${'x'.repeat(4000)}`
+  it('redacts the URL and the platform token and cuts the detail at 1500 characters', async () => {
+    const leaked = `failure at ${ACCESS.url} platform ${ACCESS.platform_token} ${'x'.repeat(4000)}`
     script.push(healthOk(), json({ error: leaked }))
     const session = await openSparkSession(ACCESS)
     const error = await session.run('select 1', 'read', 1).catch((err) => err)
     expect(error.kind).toBe('sql')
     expect(error.message).not.toContain(ACCESS.url)
-    expect(error.message).not.toContain(ACCESS.app_token)
     expect(error.message).not.toContain(ACCESS.platform_token)
     expect(error.message).toContain('[redacted]')
     expect(error.message.length).toBeLessThanOrEqual(1500)
@@ -372,10 +374,9 @@ describe('testSparkConnection', () => {
     expect(JSON.parse(String(calls[1]!.init.body))).toEqual({ sql: 'select 1', maxRows: 1, session: 'a1' })
   })
 
-  it('fails on a health-only answer, because an application token is not proven by it', async () => {
-    // /health passes with only the platform token; the statement is what rejects a bad app token
+  it('surfaces a rejected statement from the connection check as the publish address', async () => {
     script.push(healthOk(), json({ error: 'unauthorized' }, 401))
-    await expect(testSparkConnection(ACCESS)).rejects.toMatchObject({ code: 'spark_app_token' })
+    await expect(testSparkConnection(ACCESS)).rejects.toMatchObject({ code: 'spark_publish_token' })
   })
 })
 

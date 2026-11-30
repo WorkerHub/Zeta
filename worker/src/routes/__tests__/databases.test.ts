@@ -119,7 +119,6 @@ describe('GET /api/databases (provider label)', () => {
       JSON.stringify({
         url: 'https://spark.dev',
         platform_token: 'p',
-        app_token: 'a',
         ui_url: 'https://spark-ui.dev',
         ui_platform_token: 'uip',
       })
@@ -129,7 +128,6 @@ describe('GET /api/databases (provider label)', () => {
       JSON.stringify({
         url: 'https://spark.dev',
         platform_token: 'p',
-        app_token: 'a',
       })
     )
 
@@ -163,7 +161,6 @@ describe('GET /api/databases (provider label)', () => {
       JSON.stringify({
         url: 'https://spark.dev',
         platform_token: 'p',
-        app_token: 'a',
         history_url: 'https://history-18080.publish.example.dev',
         history_platform_token: 'ht',
       })
@@ -173,7 +170,6 @@ describe('GET /api/databases (provider label)', () => {
       JSON.stringify({
         url: 'https://spark.dev',
         platform_token: 'p',
-        app_token: 'a',
       })
     )
 
@@ -207,7 +203,6 @@ describe('GET /api/databases (provider label)', () => {
       JSON.stringify({
         url: 'https://spark.dev',
         platform_token: 'p',
-        app_token: 'a',
         worker_url: 'https://worker-8082.publish.example.dev',
         worker_platform_token: 'wt',
       })
@@ -217,7 +212,6 @@ describe('GET /api/databases (provider label)', () => {
       JSON.stringify({
         url: 'https://spark.dev',
         platform_token: 'p',
-        app_token: 'a',
       })
     )
 
@@ -251,7 +245,6 @@ describe('GET /api/databases (provider label)', () => {
       JSON.stringify({
         url: 'https://spark.dev',
         platform_token: 'p',
-        app_token: 'a',
         master_url: 'https://master-8081.publish.example.dev',
         master_platform_token: 'mt',
       })
@@ -261,7 +254,6 @@ describe('GET /api/databases (provider label)', () => {
       JSON.stringify({
         url: 'https://spark.dev',
         platform_token: 'p',
-        app_token: 'a',
       })
     )
 

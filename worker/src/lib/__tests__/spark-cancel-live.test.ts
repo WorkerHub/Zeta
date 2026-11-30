@@ -3,9 +3,9 @@ import { normalizeSparkAccess, type SparkAccess } from '../spark-access'
 import { cancelSparkExecution, openSparkSession, SparkQueryError } from '../spark-executor'
 
 // Opt-in live test for cancellation against the published Spark port (team secret SPARK_ACCESS —
-// JSON `{url, platform_token, app_token}`; never committed).
+// JSON `{url, platform_token}`; never committed).
 //
-//   SPARK_ACCESS='{"url":…,"platform_token":…,"app_token":…}' ./node_modules/.bin/vitest run spark-cancel-live
+//   SPARK_ACCESS='{"url":…,"platform_token":…}' ./node_modules/.bin/vitest run spark-cancel-live
 //
 // It works on a session of its own (`zeta-cancel-live-…`), so no other caller's statements,
 // temporary views or current database are touched. Everything it prints is prefixed

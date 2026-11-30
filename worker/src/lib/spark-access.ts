@@ -3,9 +3,9 @@ import { openSecret } from './secrets'
 
 // ── Spark access payload (third-phase SparkSQL targets) ────────────────────────────────────────
 // A Spark target is not a connection string: the machine is reached through a published port that
-// checks two tokens — the platform one (`Authorization: Bearer`, verified by the publish proxy) and
-// the application one (`X-Auth-Token`, verified by the service behind it). Neither may ride in the
-// URL: the proxy accepts `?_token=`, and a URL is kept in query history, logs and error messages.
+// checks the platform token (`Authorization: Bearer`, verified by the publish proxy). It may not ride
+// in the URL: the proxy accepts `?_token=`, and a URL is kept in query history, logs and error
+// messages.
 //
 // Validation lives here, in one place, for both paths that see a payload: the admin registration
 // (which seals the normalised result) and the query path (which unseals it and normalises it again),
@@ -15,7 +15,6 @@ export interface SparkAccess {
   /** `https://host[:port][/path]` — no query string, no fragment, no trailing slash. */
   url: string
   platform_token: string
-  app_token: string
   ui_url?: string
   ui_platform_token?: string
   livy_url?: string
@@ -249,12 +248,8 @@ export function publishLinkCarriesToken(raw: string): boolean {
 export function normalizeSparkAccess(input: unknown): SparkAccessResult {
   const payload = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
 
-  const app = readToken(payload.app_token, 'application token')
-  if (!app.ok) return app
-
   // Query service (required). Its publish link is entered as `connection_url` (mapped to `url` by
-  // the admin routes) and may carry the platform token as `?_token=`; the application token stays a
-  // separate field because it is the service's own credential, never part of a publish link.
+  // the admin routes) and may carry the platform token as `?_token=`.
   const rawQuery = typeof payload.url === 'string' ? payload.url.trim() : ''
   const rawQueryToken = typeof payload.platform_token === 'string' ? payload.platform_token.trim() : ''
   const query = resolveSameFieldPublish(rawQuery, rawQueryToken, 'Query Service', { required: true })
@@ -302,7 +297,6 @@ export function normalizeSparkAccess(input: unknown): SparkAccessResult {
     access: {
       url,
       platform_token,
-      app_token: app.token,
       ...(ui.url && ui.token ? { ui_url: ui.url, ui_platform_token: ui.token } : {}),
       ...(livy.url && livy.token ? { livy_url: livy.url, livy_platform_token: livy.token } : {}),
       ...(history.url && history.token ? { history_url: history.url, history_platform_token: history.token } : {}),

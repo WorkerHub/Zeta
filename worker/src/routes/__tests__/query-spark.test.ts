@@ -57,7 +57,7 @@ vi.mock('../../lib/spark-executor', async (importOriginal) => {
   }
 })
 
-const { SPARK_APP_TOKEN_MESSAGE, SPARK_STARTING_MESSAGE, SPARK_STOPPED_MESSAGE, VERIFY_HEALTH } = await import(
+const { SPARK_PUBLISH_TOKEN_MESSAGE, SPARK_STARTING_MESSAGE, SPARK_STOPPED_MESSAGE, VERIFY_HEALTH } = await import(
   '../../lib/spark-executor'
 )
 const { sparkSessionKey } = await import('../../lib/spark-profile')
@@ -73,7 +73,6 @@ const HOST = 'spark-3f9a.publish.example.dev'
 const PAYLOAD = {
   url: `https://${HOST}`,
   platform_token: 'platform-token-abc123',
-  app_token: 'app-token-xyz789',
 }
 
 afterEach(() => {
@@ -257,13 +256,13 @@ describe('query a SparkSQL target', () => {
 
   it('keeps a rejected token to admins, and sends no code to a member', async () => {
     const { env } = await sparkEnv()
-    spark.queue.push({ error: { message: SPARK_APP_TOKEN_MESSAGE, kind: 'auth', code: 'spark_app_token' } })
+    spark.queue.push({ error: { message: SPARK_PUBLISH_TOKEN_MESSAGE, kind: 'auth', code: 'spark_publish_token' } })
 
     const member = await post(env, '/api/query', { databaseId: 'sp1', sql: 'SELECT 1' }, await bearer(env, 'u1'))
     expect(member.status).toBe(500)
     expect(await member.json()).toEqual({ error: 'Database configuration error. Contact the admin.' })
 
-    spark.queue.push({ error: { message: SPARK_APP_TOKEN_MESSAGE, kind: 'auth', code: 'spark_app_token' } })
+    spark.queue.push({ error: { message: SPARK_PUBLISH_TOKEN_MESSAGE, kind: 'auth', code: 'spark_publish_token' } })
     const admin = await post(
       env,
       '/api/query',
@@ -271,7 +270,7 @@ describe('query a SparkSQL target', () => {
       await bearer(env, 'a1', 'admin')
     )
     expect(admin.status).toBe(500)
-    expect(await admin.json()).toEqual({ error: SPARK_APP_TOKEN_MESSAGE, code: 'spark_app_token' })
+    expect(await admin.json()).toEqual({ error: SPARK_PUBLISH_TOKEN_MESSAGE, code: 'spark_publish_token' })
   })
 
   it('shows a rejected statement to everyone as a 400 with the sql code', async () => {

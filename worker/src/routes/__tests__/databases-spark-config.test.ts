@@ -51,7 +51,6 @@ const HOST = 'spark-3f9a.publish.example.dev'
 const PAYLOAD = {
   url: `https://${HOST}`,
   platform_token: 'platform-token',
-  app_token: 'app-token',
 }
 
 afterEach(() => {

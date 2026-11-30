@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { getMigrations } from '../../lib/migrations'
 import { MAX_LOG_BYTES, MAX_LOG_LINES, pruneArchivedLogs, truncateLogTail } from '../../lib/log-archive'
+import { getMigrations } from '../../lib/migrations'
 import { sealSecret } from '../../lib/secrets'
 import type { Env } from '../../types'
 import {
@@ -17,7 +17,6 @@ const LIVY_URL = 'https://livy-internal.example.org:8998'
 const LIVY_TOKEN = 'livy-secret-platform-token-xyz'
 const SPARK_URL = 'https://spark.example.org'
 const PLATFORM_TOKEN = 'spark-platform-tok'
-const APP_TOKEN = 'spark-app-tok'
 
 interface CapturedFetchCall {
   url: string
@@ -84,7 +83,6 @@ async function createTestEnv(): Promise<{ env: Env; sparkDbId: string; noLivyDbI
     JSON.stringify({
       url: SPARK_URL,
       platform_token: PLATFORM_TOKEN,
-      app_token: APP_TOKEN,
       livy_url: LIVY_URL,
       livy_platform_token: LIVY_TOKEN,
     })
@@ -94,7 +92,6 @@ async function createTestEnv(): Promise<{ env: Env; sparkDbId: string; noLivyDbI
     JSON.stringify({
       url: SPARK_URL,
       platform_token: PLATFORM_TOKEN,
-      app_token: APP_TOKEN,
     })
   )
 

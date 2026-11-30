@@ -30,7 +30,6 @@ async function seedSparkDatabase(
   const payload: Record<string, unknown> = {
     url: 'https://spark-8080.publish.example.dev',
     platform_token: 'p-token',
-    app_token: 'a-token',
   }
   if (opts.withMaster !== false) {
     payload.master_url = MASTER_URL

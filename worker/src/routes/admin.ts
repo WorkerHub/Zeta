@@ -305,7 +305,6 @@ const CONNECTION_PREFIXES: Record<ConnectionKind, string> = { postgres: 'pg', my
 interface ConnectionBody {
   connection_url?: unknown
   platform_token?: unknown
-  app_token?: unknown
   ui_url?: unknown
   ui_platform_token?: unknown
   livy_url?: unknown
@@ -320,7 +319,7 @@ interface ConnectionBody {
 // re-saving and the explicit test endpoint all go through it, so such a row can only exist after a
 // connection succeeded. MySQL means TiDB Cloud Starter only: its normaliser refuses every other
 // host. A Spark target is proven with /health plus one statement (see lib/spark-executor.ts), and
-// what it stores is the normalised address with both tokens.
+// what it stores is the normalised address with the platform token.
 async function verifyConnection(
   c: Context<{ Bindings: Env; Variables: Variables }>,
   kind: ConnectionKind,
@@ -334,7 +333,6 @@ async function verifyConnection(
     const access = normalizeSparkAccess({
       url: body.connection_url,
       platform_token: body.platform_token,
-      app_token: body.app_token,
       ui_url: body.ui_url,
       ui_platform_token: body.ui_platform_token,
       livy_url: body.livy_url,
@@ -429,7 +427,6 @@ admin.post('/databases/test-connection', async (c) => {
       connection_url?: unknown
       kind?: unknown
       platform_token?: unknown
-      app_token?: unknown
       livy_url?: unknown
       livy_platform_token?: unknown
       history_url?: unknown
@@ -496,7 +493,6 @@ admin.post('/databases', async (c) => {
       cf_database_id?: string
       connection_url?: unknown
       platform_token?: unknown
-      app_token?: unknown
       ui_url?: unknown
       ui_platform_token?: unknown
       livy_url?: unknown
@@ -635,7 +631,6 @@ admin.patch('/databases/:id', async (c) => {
       cf_database_id?: string
       connection_url?: unknown
       platform_token?: unknown
-      app_token?: unknown
       ui_url?: unknown
       ui_platform_token?: unknown
       livy_url?: unknown
