@@ -1,14 +1,20 @@
 import type { Context, MiddlewareHandler } from 'hono'
 import { getCookie } from 'hono/cookie'
-import type { Env, Variables } from '../types'
 import {
   verifyAccessToken,
   verifyHistoryServerSessionToken,
+  verifyMasterUiSessionToken,
   verifySparkUiSessionToken,
   verifyWorkerUiSessionToken,
 } from '../lib/auth'
 import { KV } from '../lib/kv'
-import { SPARK_WORKER_MOUNT, SPARK_WORKER_SESSION_COOKIE } from '../lib/spark-worker-link'
+import {
+  SPARK_MASTER_MOUNT,
+  SPARK_MASTER_SESSION_COOKIE,
+  SPARK_WORKER_MOUNT,
+  SPARK_WORKER_SESSION_COOKIE,
+} from '../lib/spark-worker-link'
+import type { Env, Variables } from '../types'
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>
 
@@ -62,6 +68,27 @@ async function authenticate(c: Ctx) {
     const cookie = getCookie(c, SPARK_WORKER_SESSION_COOKIE)
     if (cookie) {
       const session = await verifyWorkerUiSessionToken(cookie, c.env)
+      if (session) {
+        const invalidatedAt = await c.env.KV.get(KV.sessionInvalidatedAt(session.sub))
+        if (!invalidatedAt || session.iat > parseInt(invalidatedAt, 10)) {
+          return {
+            sub: session.sub,
+            role: session.role,
+            iat: session.iat,
+            exp: session.exp,
+            type: 'access' as const,
+            jti: session.jti,
+          }
+        }
+      }
+    }
+  }
+
+  const isSparkMaster = c.req.path.startsWith(SPARK_MASTER_MOUNT)
+  if (isSparkMaster) {
+    const cookie = getCookie(c, SPARK_MASTER_SESSION_COOKIE)
+    if (cookie) {
+      const session = await verifyMasterUiSessionToken(cookie, c.env)
       if (session) {
         const invalidatedAt = await c.env.KV.get(KV.sessionInvalidatedAt(session.sub))
         if (!invalidatedAt || session.iat > parseInt(invalidatedAt, 10)) {

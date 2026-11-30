@@ -172,6 +172,7 @@ describe('POST /api/spark-worker/session', () => {
     expect(setCookie).toContain('HttpOnly')
     expect(setCookie).toContain('Path=/spark-worker')
     expect(setCookie).toContain('Max-Age=86400')
+    expect(setCookie).toContain('spark_master_session=')
   })
 
   it('allows member with read permission to create session with 204', async () => {
@@ -459,6 +460,11 @@ describe('rewriteWorkerUrl', () => {
     expect(rewriteWorkerUrl(`${WORKER_URL}/logPage/?appId=app-1`, WORKER_URL)).toBe(
       '/spark-worker/logPage/?appId=app-1'
     )
+  })
+
+  it('rewrites fixed spark hosts into their mounts (bidirectional master/worker links)', () => {
+    expect(rewriteWorkerUrl('spark:8082/logPage/?appId=app-1', WORKER_URL)).toBe('/spark-worker/logPage/?appId=app-1')
+    expect(rewriteWorkerUrl('http://spark:8081/', WORKER_URL)).toBe('/spark-master/')
   })
 })
 

@@ -1,7 +1,7 @@
-import type { Env } from '../types'
-import { KV } from './kv'
-import { tables } from './db'
 import { isoBase64URL } from '@simplewebauthn/server/helpers'
+import type { Env } from '../types'
+import { tables } from './db'
+import { KV } from './kv'
 
 // ── Password (PBKDF2 via WebCrypto) ─────────────────────────────────────────
 
@@ -124,12 +124,23 @@ export interface WorkerUiSessionPayload extends RegisteredClaims {
   type: 'worker_ui'
 }
 
+export interface MasterUiSessionPayload extends RegisteredClaims {
+  sub: string
+  role: 'admin' | 'member'
+  db: string
+  jti: string
+  iat: number
+  exp: number
+  type: 'master_ui'
+}
+
 const ACCESS_TTL = 15 * 60 // 15 min
 const REFRESH_TTL = 7 * 24 * 3600 // 7 days
 const PENDING_TTL = 10 * 60 // 10 min
 export const SPARK_UI_SESSION_TTL = 24 * 3600 // 24 hours
 export const HISTORY_SERVER_SESSION_TTL = 24 * 3600 // 24 hours
 export const WORKER_UI_SESSION_TTL = 24 * 3600 // 24 hours
+export const MASTER_UI_SESSION_TTL = 24 * 3600 // 24 hours
 
 async function hmacKey(secret: string): Promise<CryptoKey> {
   return crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
@@ -347,6 +358,35 @@ export async function verifyWorkerUiSessionToken(
   if (!token) return null
   const payload = await verifyJwt<WorkerUiSessionPayload>(token, env)
   if (payload?.type !== 'worker_ui') return null
+  return payload
+}
+
+export async function createMasterUiSessionToken(
+  args: { userId: string; role: 'admin' | 'member'; databaseId: string },
+  env: JwtEnv
+): Promise<string> {
+  const now = Math.floor(Date.now() / 1000)
+  return signJwt(
+    {
+      sub: args.userId,
+      role: args.role,
+      db: args.databaseId,
+      jti: crypto.randomUUID(),
+      iat: now,
+      exp: now + MASTER_UI_SESSION_TTL,
+      type: 'master_ui',
+    },
+    env
+  )
+}
+
+export async function verifyMasterUiSessionToken(
+  token: string | undefined,
+  env: JwtEnv
+): Promise<MasterUiSessionPayload | null> {
+  if (!token) return null
+  const payload = await verifyJwt<MasterUiSessionPayload>(token, env)
+  if (payload?.type !== 'master_ui') return null
   return payload
 }
 

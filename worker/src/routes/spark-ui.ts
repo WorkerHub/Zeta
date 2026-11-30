@@ -5,8 +5,8 @@ import { tables } from '../lib/db'
 import { openSecret } from '../lib/secrets'
 import { normalizeSparkAccess } from '../lib/spark-access'
 import {
-  rewriteSparkWorkerLink,
-  rewriteSparkWorkerLinksInJson,
+  rewriteSparkFixedHostLink,
+  rewriteSparkFixedHostLinksInJson,
   SPARK_WORKER_MOUNT,
   SPARK_WORKER_SESSION_COOKIE,
 } from '../lib/spark-worker-link'
@@ -27,8 +27,8 @@ function stripSparkUiProxySegment(path: string): string {
 }
 
 export function rewriteSparkUiLocation(location: string, uiUrl: string, requestUrl?: string): string {
-  const workerLink = rewriteSparkWorkerLink(location)
-  if (workerLink) return workerLink
+  const fixedHostLink = rewriteSparkFixedHostLink(location)
+  if (fixedHostLink) return fixedHostLink
   try {
     const locUrl = new URL(location)
     const targetUrl = new URL(uiUrl)
@@ -91,8 +91,8 @@ export function rewriteSparkUiLocation(location: string, uiUrl: string, requestU
 export function rewriteSparkUiUrl(val: string, uiUrl: string, _requestUrl?: string): string {
   if (!val || typeof val !== 'string') return val
   const trimmed = val.trim()
-  const workerLink = rewriteSparkWorkerLink(trimmed)
-  if (workerLink) return workerLink
+  const fixedHostLink = rewriteSparkFixedHostLink(trimmed)
+  if (fixedHostLink) return fixedHostLink
   if (
     !trimmed ||
     trimmed.startsWith('#') ||
@@ -433,7 +433,7 @@ async function handleSparkUi(c: Context<{ Bindings: Env; Variables: Variables }>
         sanitizedJson = sanitizedJson.replaceAll(parsedTarget.origin, '/spark-ui')
       }
     } catch {}
-    sanitizedJson = rewriteSparkWorkerLinksInJson(sanitizedJson)
+    sanitizedJson = rewriteSparkFixedHostLinksInJson(sanitizedJson)
     return new Response(sanitizedJson, {
       status: proxyRes.status,
       statusText: proxyRes.statusText,

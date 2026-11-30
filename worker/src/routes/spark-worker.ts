@@ -1,10 +1,17 @@
 import { type Context, Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
-import { createWorkerUiSessionToken, verifyWorkerUiSessionToken } from '../lib/auth'
+import { createMasterUiSessionToken, createWorkerUiSessionToken, verifyWorkerUiSessionToken } from '../lib/auth'
 import { tables } from '../lib/db'
 import { openSecret } from '../lib/secrets'
 import { normalizeSparkAccess } from '../lib/spark-access'
-import { SPARK_WORKER_MOUNT, SPARK_WORKER_SESSION_COOKIE } from '../lib/spark-worker-link'
+import {
+  rewriteSparkFixedHostLink,
+  rewriteSparkFixedHostLinksInJson,
+  SPARK_MASTER_MOUNT,
+  SPARK_MASTER_SESSION_COOKIE,
+  SPARK_WORKER_MOUNT,
+  SPARK_WORKER_SESSION_COOKIE,
+} from '../lib/spark-worker-link'
 import { requireAuth } from '../middleware/auth'
 import { isSecure } from '../middleware/security'
 import type { DatabaseRow, Env, Variables } from '../types'
@@ -34,6 +41,8 @@ function withMount(path: string): string {
 }
 
 export function rewriteWorkerLocation(location: string, workerUrl: string, requestUrl?: string): string {
+  const fixedHostLink = rewriteSparkFixedHostLink(location)
+  if (fixedHostLink) return fixedHostLink
   try {
     const locUrl = new URL(location)
     const targetUrl = new URL(workerUrl)
@@ -84,6 +93,8 @@ export function rewriteWorkerLocation(location: string, workerUrl: string, reque
 export function rewriteWorkerUrl(val: string, workerUrl: string, _requestUrl?: string, baseUrl?: string): string {
   if (!val || typeof val !== 'string') return val
   const trimmed = val.trim()
+  const fixedHostLink = rewriteSparkFixedHostLink(trimmed)
+  if (fixedHostLink) return fixedHostLink
   if (
     !trimmed ||
     trimmed.startsWith('#') ||
@@ -261,6 +272,19 @@ async function setWorkerSessionCookie(
   const secure = isSecure(c)
   const flags = `HttpOnly; Path=${WORKER_MOUNT}; Max-Age=86400; SameSite=Lax${secure ? '; Secure' : ''}`
   c.header('Set-Cookie', `${SPARK_WORKER_SESSION_COOKIE}=${sessionToken}; ${flags}`)
+
+  // The Worker UI can link back to the Master UI; establish its session cookie now so a later
+  // bare-navigation click on those links is authenticated.
+  const masterSessionToken = await createMasterUiSessionToken(
+    {
+      userId: c.get('userId'),
+      role: c.get('userRole'),
+      databaseId,
+    },
+    c.env
+  )
+  const masterFlags = `HttpOnly; Path=${SPARK_MASTER_MOUNT}; Max-Age=86400; SameSite=Lax${secure ? '; Secure' : ''}`
+  c.header('Set-Cookie', `${SPARK_MASTER_SESSION_COOKIE}=${masterSessionToken}; ${masterFlags}`, { append: true })
 }
 
 export const sparkWorkerApi = new Hono<{ Bindings: Env; Variables: Variables }>()
@@ -389,6 +413,7 @@ async function handleSparkWorker(c: Context<{ Bindings: Env; Variables: Variable
         sanitizedJson = sanitizedJson.replaceAll(parsedTarget.origin, WORKER_MOUNT)
       }
     } catch {}
+    sanitizedJson = rewriteSparkFixedHostLinksInJson(sanitizedJson)
     return new Response(sanitizedJson, {
       status: proxyRes.status,
       statusText: proxyRes.statusText,
