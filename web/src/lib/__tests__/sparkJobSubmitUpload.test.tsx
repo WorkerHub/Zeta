@@ -135,4 +135,53 @@ describe('SparkJobSubmitPage upload source', () => {
     expect(fileSha256).not.toHaveBeenCalled()
     expect(jarsApi.createUpload).not.toHaveBeenCalled()
   })
+
+  it('drops a stale in-flight upload when the user re-picks a file', async () => {
+    const putResolvers = new Map<string, () => void>()
+    vi.mocked(jarsApi.createUpload).mockImplementation(async (body) => ({
+      reused: false,
+      upload_url: `https://r2.example/${body.filename}`,
+      key: `uploads/key-${body.filename}`,
+    }))
+    vi.mocked(putToUploadUrl).mockImplementation((_url, file) => {
+      return new Promise<void>((resolve) => {
+        putResolvers.set(file.name, resolve)
+      })
+    })
+    vi.mocked(jarsApi.completeUpload).mockImplementation(async (body) => ({
+      id: `id-${body.filename}`,
+      filename: body.filename,
+      size_bytes: body.size,
+      sha256: body.sha256,
+      expires_at: future(),
+    }))
+    vi.mocked(jarsApi.signUpload).mockResolvedValue({
+      download_url: 'https://r2.example/signed',
+      expires_at: future(),
+    })
+
+    renderSubmit()
+    await waitFor(() => expect(livyApi.listBatches).toHaveBeenCalledWith('db-1'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Upload' }))
+    const input = screen.getByLabelText('Choose file') as HTMLInputElement
+
+    fireEvent.change(input, { target: { files: [new File(['1'], 'first.jar')] } })
+    await waitFor(() => expect(putToUploadUrl).toHaveBeenCalledTimes(1))
+
+    fireEvent.change(input, { target: { files: [new File(['2'], 'second.jar')] } })
+    await waitFor(() => expect(putToUploadUrl).toHaveBeenCalledTimes(2))
+
+    // 最新选择（second）先完成上传并登记。
+    putResolvers.get('second.jar')!()
+    await waitFor(() => expect(jarsApi.completeUpload).toHaveBeenCalledTimes(1))
+    expect(jarsApi.completeUpload).toHaveBeenCalledWith(expect.objectContaining({ filename: 'second.jar' }))
+
+    // 旧选择（first）此刻才完成 PUT：token 已变，必须丢弃，不得再发 completeUpload 登记。
+    putResolvers.get('first.jar')!()
+    await waitFor(() => expect(jarsApi.completeUpload).toHaveBeenCalledTimes(1))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit Job' }))
+    await waitFor(() => expect(jarsApi.signUpload).toHaveBeenCalledWith('id-second.jar'))
+  })
 })

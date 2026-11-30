@@ -1,5 +1,5 @@
 import { AlertCircle, ChevronDown, Info, Loader2, Play } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import KeyValueEditor from '../components/KeyValueEditor'
 import { useLivyBatches } from '../hooks/useLivyBatches'
@@ -71,15 +71,22 @@ export default function SparkJobSubmitPage() {
   const executorOverLimit =
     executorValue !== null && EXECUTOR_MEMORY_LIMIT !== null && executorValue > EXECUTOR_MEMORY_LIMIT
 
+  // 并发守卫：快速重选文件/刷新列表时丢弃过期异步链路的写状态，避免旧结果覆盖新选择。
+  const pickSeqRef = useRef(0)
+  const recentSeqRef = useRef(0)
+
   const loadRecentUploads = useCallback(async () => {
+    const seq = ++recentSeqRef.current
     setRecentLoading(true)
     try {
       const res = await jarsApi.listUploads()
+      if (recentSeqRef.current !== seq) return
       setRecentUploads(res.results || [])
     } catch {
+      if (recentSeqRef.current !== seq) return
       setRecentUploads([])
     } finally {
-      setRecentLoading(false)
+      if (recentSeqRef.current === seq) setRecentLoading(false)
     }
   }, [])
 
@@ -101,10 +108,13 @@ export default function SparkJobSubmitPage() {
       setUploadError(t('livy.upload_over_limit'))
       return
     }
+    const seq = ++pickSeqRef.current
     setUploadPhase('hashing')
     try {
       const sha256 = await fileSha256(selected)
+      if (pickSeqRef.current !== seq) return
       const created = await jarsApi.createUpload({ filename: selected.name, size: selected.size, sha256 })
+      if (pickSeqRef.current !== seq) return
       if (created.reused) {
         setUploadRecordId(created.record.id)
         setUploadFileName(created.record.filename)
@@ -113,18 +123,23 @@ export default function SparkJobSubmitPage() {
       }
       setUploadPhase('uploading')
       setUploadProgress(0)
-      await putToUploadUrl(created.upload_url, selected, (pct) => setUploadProgress(pct))
+      await putToUploadUrl(created.upload_url, selected, (pct) => {
+        if (pickSeqRef.current === seq) setUploadProgress(pct)
+      })
+      if (pickSeqRef.current !== seq) return
       const completed = await jarsApi.completeUpload({
         key: created.key,
         filename: selected.name,
         size: selected.size,
         sha256,
       })
+      if (pickSeqRef.current !== seq) return
       setUploadRecordId(completed.id)
       setUploadFileName(completed.filename)
       setUploadPhase('ready')
       loadRecentUploads()
     } catch (err) {
+      if (pickSeqRef.current !== seq) return
       setUploadPhase('idle')
       setUploadError(err instanceof Error ? err.message : t('errors.generic'))
     }
