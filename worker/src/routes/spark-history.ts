@@ -2,6 +2,7 @@ import { type Context, Hono } from 'hono'
 import { getCookie } from 'hono/cookie'
 import {
   createHistoryServerSessionToken,
+  createMasterUiSessionToken,
   createWorkerUiSessionToken,
   verifyHistoryServerSessionToken,
 } from '../lib/auth'
@@ -11,6 +12,8 @@ import { normalizeSparkAccess } from '../lib/spark-access'
 import {
   rewriteSparkFixedHostLink,
   rewriteSparkFixedHostLinksInJson,
+  SPARK_MASTER_MOUNT,
+  SPARK_MASTER_SESSION_COOKIE,
   SPARK_WORKER_MOUNT,
   SPARK_WORKER_SESSION_COOKIE,
 } from '../lib/spark-worker-link'
@@ -309,6 +312,19 @@ async function setHistoryServerSessionCookie(
   )
   const workerFlags = `HttpOnly; Path=${SPARK_WORKER_MOUNT}; Max-Age=86400; SameSite=Lax${secure ? '; Secure' : ''}`
   c.header('Set-Cookie', `${SPARK_WORKER_SESSION_COOKIE}=${workerSessionToken}; ${workerFlags}`, { append: true })
+
+  // The History Server page also links to the Master UI (`spark:8081`), so establish its session
+  // cookie now for the same reason: a bare <a href> navigation cannot carry the ?db= first-hit bearer.
+  const masterSessionToken = await createMasterUiSessionToken(
+    {
+      userId: c.get('userId'),
+      role: c.get('userRole'),
+      databaseId,
+    },
+    c.env
+  )
+  const masterFlags = `HttpOnly; Path=${SPARK_MASTER_MOUNT}; Max-Age=86400; SameSite=Lax${secure ? '; Secure' : ''}`
+  c.header('Set-Cookie', `${SPARK_MASTER_SESSION_COOKIE}=${masterSessionToken}; ${masterFlags}`, { append: true })
 }
 
 export const sparkHistoryApi = new Hono<{ Bindings: Env; Variables: Variables }>()
