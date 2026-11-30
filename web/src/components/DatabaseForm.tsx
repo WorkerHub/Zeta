@@ -55,15 +55,12 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
   const [provider, setProvider] = useState(providerPrefill(database))
   const [cfDatabaseId, setCfDatabaseId] = useState('')
   const [url, setUrl] = useState('')
-  const [platformToken, setPlatformToken] = useState('')
   const [appToken, setAppToken] = useState('')
-  const [uiUrl, setUiUrl] = useState('')
-  const [uiPlatformToken, setUiPlatformToken] = useState('')
-  const [livyUrl, setLivyUrl] = useState('')
-  const [livyPlatformToken, setLivyPlatformToken] = useState('')
-  const [historyUrl, setHistoryUrl] = useState('')
-  const [historyPlatformToken, setHistoryPlatformToken] = useState('')
+  const [sparkUiUrl, setSparkUiUrl] = useState('')
+  const [sparkJobsUrl, setSparkJobsUrl] = useState('')
+  const [historyServerUrl, setHistoryServerUrl] = useState('')
   const [workerUrl, setWorkerUrl] = useState('')
+  const [masterUrl, setMasterUrl] = useState('')
   const [testState, setTestState] = useState<ConnectionTestState>('idle')
   const [testedSignature, setTestedSignature] = useState<string | null>(null)
   const [testError, setTestError] = useState('')
@@ -86,15 +83,12 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
     // Never carry the other engine's input into a submission
     setCfDatabaseId('')
     setUrl('')
-    setPlatformToken('')
     setAppToken('')
-    setUiUrl('')
-    setUiPlatformToken('')
-    setLivyUrl('')
-    setLivyPlatformToken('')
-    setHistoryUrl('')
-    setHistoryPlatformToken('')
+    setSparkUiUrl('')
+    setSparkJobsUrl('')
+    setHistoryServerUrl('')
     setWorkerUrl('')
+    setMasterUrl('')
     invalidateTest()
     setFormError('')
   }
@@ -104,47 +98,34 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
     invalidateTest()
   }
 
-  function changePlatformToken(next: string) {
-    setPlatformToken(next)
-    invalidateTest()
-  }
-
   function changeAppToken(next: string) {
     setAppToken(next)
     invalidateTest()
   }
 
-  function changeUiUrl(next: string) {
-    setUiUrl(next)
+  function changeSparkUiUrl(next: string) {
+    setSparkUiUrl(next)
   }
 
-  function changeUiPlatformToken(next: string) {
-    setUiPlatformToken(next)
+  function changeSparkJobsUrl(next: string) {
+    setSparkJobsUrl(next)
   }
 
-  function changeLivyUrl(next: string) {
-    setLivyUrl(next)
-  }
-
-  function changeLivyPlatformToken(next: string) {
-    setLivyPlatformToken(next)
-  }
-
-  function changeHistoryUrl(next: string) {
-    setHistoryUrl(next)
-  }
-
-  function changeHistoryPlatformToken(next: string) {
-    setHistoryPlatformToken(next)
+  function changeHistoryServerUrl(next: string) {
+    setHistoryServerUrl(next)
   }
 
   function changeWorkerUrl(next: string) {
     setWorkerUrl(next)
   }
 
+  function changeMasterUrl(next: string) {
+    setMasterUrl(next)
+  }
+
   async function testConnection() {
     if (testState === 'testing' || !isConnectionKind(activeKind)) return
-    const signature = connectionSignature({ kind: activeKind, url, platformToken, appToken })
+    const signature = connectionSignature({ kind: activeKind, url, appToken })
     if (!signature) return
     setTestState('testing')
     setTestedSignature(null)
@@ -154,7 +135,7 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
       const res = await adminApi.testConnection({
         connection_url: url.trim(),
         kind: activeKind,
-        ...(activeKind === 'spark' ? { platform_token: platformToken.trim(), app_token: appToken.trim() } : {}),
+        ...(activeKind === 'spark' ? { app_token: appToken.trim() } : {}),
       })
       setTestInfo(describeTestResult(res))
       setTestedSignature(signature)
@@ -172,15 +153,12 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
 
   const values = {
     url,
-    platformToken,
     appToken,
-    uiUrl,
-    uiPlatformToken,
-    livyUrl,
-    livyPlatformToken,
-    historyUrl,
-    historyPlatformToken,
+    sparkUiUrl,
+    sparkJobsUrl,
+    historyServerUrl,
     workerUrl,
+    masterUrl,
   }
   const canSave = canSaveForm({
     mode,
@@ -285,29 +263,23 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
           <ConnectionStringFields
             kind={activeKind}
             url={url}
-            platformToken={platformToken}
             appToken={appToken}
-            uiUrl={uiUrl}
-            uiPlatformToken={uiPlatformToken}
-            livyUrl={livyUrl}
-            livyPlatformToken={livyPlatformToken}
-            historyUrl={historyUrl}
-            historyPlatformToken={historyPlatformToken}
+            sparkUiUrl={sparkUiUrl}
+            sparkJobsUrl={sparkJobsUrl}
+            historyServerUrl={historyServerUrl}
             workerUrl={workerUrl}
+            masterUrl={masterUrl}
             editing={editing}
             testState={testState}
             testError={testError}
             testInfo={testInfo}
             onUrlChange={changeUrl}
-            onPlatformTokenChange={changePlatformToken}
             onAppTokenChange={changeAppToken}
-            onUiUrlChange={changeUiUrl}
-            onUiPlatformTokenChange={changeUiPlatformToken}
-            onLivyUrlChange={changeLivyUrl}
-            onLivyPlatformTokenChange={changeLivyPlatformToken}
-            onHistoryUrlChange={changeHistoryUrl}
-            onHistoryPlatformTokenChange={changeHistoryPlatformToken}
+            onSparkUiUrlChange={changeSparkUiUrl}
+            onSparkJobsUrlChange={changeSparkJobsUrl}
+            onHistoryServerUrlChange={changeHistoryServerUrl}
             onWorkerUrlChange={changeWorkerUrl}
+            onMasterUrlChange={changeMasterUrl}
             onTest={testConnection}
           />
         ) : (

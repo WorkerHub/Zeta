@@ -18,27 +18,24 @@ export function isConnectionKind(kind: DbKind | undefined): kind is ConnectionKi
 
 export interface ConnectionValues {
   kind: ConnectionKind
-  /** Connection string for the SQL engines, the service's publish address for Spark. */
+  /** Connection string for the SQL engines, the Query Service publish link for Spark. */
   url: string
-  /** Spark only: the publish address' platform token. */
-  platformToken?: string
-  /** Spark only: the service's app token. */
+  /** Spark only: the Query Service app token (X-Auth-Token). */
   appToken?: string
 }
 
 /**
- * What a passing test vouches for: the engine plus every value that went into it. Spark needs three
- * (address + two tokens); the SQL engines need only their connection string. Returns null while a
- * required value is missing, so an incomplete form can never be saved.
+ * What a passing test vouches for: the engine plus every value that went into it. Spark needs the
+ * publish link plus the app token; the SQL engines need only their connection string. Returns null
+ * while a required value is missing, so an incomplete form can never be saved.
  */
 export function connectionSignature(values: ConnectionValues): string | null {
   const url = values.url.trim()
   if (!url) return null
   if (values.kind !== 'spark') return JSON.stringify([values.kind, url])
-  const platformToken = values.platformToken?.trim() ?? ''
   const appToken = values.appToken?.trim() ?? ''
-  if (!platformToken || !appToken) return null
-  return JSON.stringify([values.kind, url, platformToken, appToken])
+  if (!appToken) return null
+  return JSON.stringify([values.kind, url, appToken])
 }
 
 /** Whether what is in the form right now is exactly what the last passing test ran against. */

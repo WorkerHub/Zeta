@@ -13,13 +13,11 @@ function render(props: Partial<Parameters<typeof ConnectionStringFields>[0]>) {
     <ConnectionStringFields
       kind="postgres"
       url=""
-      platformToken=""
       appToken=""
       testState={'idle' as ConnectionTestState}
       testError=""
       testInfo=""
       onUrlChange={noop}
-      onPlatformTokenChange={noop}
       onAppTokenChange={noop}
       onTest={noop}
       {...props}
@@ -38,7 +36,6 @@ describe('ConnectionStringFields', () => {
 
   it('shows the MySQL copy — including "TiDB Cloud Starter only" — for a mysql target', () => {
     const html = render({ kind: 'mysql', url: 'mysql://u:p@host/db' })
-    // The placeholder is rendered into an attribute, so its angle brackets arrive escaped
     const placeholder = t('admin_db.connection_url_placeholder_mysql').replace('<', '&lt;').replace('>', '&gt;')
     expect(html).toContain(placeholder)
     expect(html).toContain(t('admin_db.connection_url_hint_mysql'))
@@ -47,58 +44,55 @@ describe('ConnectionStringFields', () => {
     expect(t('admin_db.connection_url_hint_mysql')).toMatch(/MySQL/)
   })
 
-  it('asks a Spark target for its publish address and the two tokens', () => {
-    const html = render({ kind: 'spark', url: 'https://spark.example.com' })
-    // The address is not a secret; both tokens are, each with its own reveal toggle
-    expect(html).toContain('id="db-connection-url" type="text"')
-    expect(html).toContain('id="db-platform-token" type="password"')
+  it('asks a Spark target for its publish links and app token', () => {
+    const html = render({ kind: 'spark', url: 'https://spark.example.com/?_token=t' })
+    expect(html).toContain('id="db-connection-url" type="password"')
     expect(html).toContain('id="db-app-token" type="password"')
-    expect(html).toContain(t('admin_db.spark_url'))
-    expect(html).toContain(t('admin_db.spark_platform_token'))
+    expect(html).toContain(t('admin_db.query_service_url'))
     expect(html).toContain(t('admin_db.spark_app_token'))
-    expect(html).toContain(t('admin_db.spark_url_hint'))
-    expect(html).toContain(t('admin_db.spark_token_hint'))
-    // Spark UI fields
-    expect(html).toContain('id="db-spark-ui-url" type="text"')
-    expect(html).toContain('id="db-spark-ui-platform-token" type="password"')
+
+    expect(html).toContain('id="db-spark-ui-url" type="password"')
     expect(html).toContain(t('admin_db.spark_ui_url'))
-    expect(html).toContain(t('admin_db.spark_ui_platform_token'))
-    // History Server fields
-    expect(html).toContain('id="db-history-url" type="text"')
-    expect(html).toContain('id="db-history-platform-token" type="password"')
+    expect(html).toContain('id="db-spark-jobs-url" type="password"')
+    expect(html).toContain(t('admin_db.spark_jobs_url'))
+    expect(html).toContain('id="db-history-server-url" type="password"')
     expect(html).toContain(t('admin_db.history_url'))
-    expect(html).toContain(t('admin_db.history_platform_token'))
-    // Worker UI publish link
     expect(html).toContain('id="db-worker-url" type="password"')
     expect(html).toContain(t('admin_db.worker_url'))
+    expect(html).toContain('id="db-master-url" type="password"')
+    expect(html).toContain(t('admin_db.master_url'))
+
     // No SQL connection-string copy leaks into the Spark form
     expect(html).not.toContain(t('admin_db.connection_url_hint'))
-    expect(html).not.toContain('type="password" data-reveal')
   })
 
-  it('does not render Spark UI fields for non-Spark targets', () => {
+  it('does not render Spark fields for non-Spark targets', () => {
     const pgHtml = render({ kind: 'postgres', url: 'postgresql://u:p@host/db' })
+    expect(pgHtml).not.toContain('id="db-app-token"')
     expect(pgHtml).not.toContain('id="db-spark-ui-url"')
-    expect(pgHtml).not.toContain('id="db-spark-ui-platform-token"')
-    expect(pgHtml).not.toContain('id="db-history-url"')
-    expect(pgHtml).not.toContain('id="db-history-platform-token"')
+    expect(pgHtml).not.toContain('id="db-spark-jobs-url"')
+    expect(pgHtml).not.toContain('id="db-history-server-url"')
     expect(pgHtml).not.toContain('id="db-worker-url"')
+    expect(pgHtml).not.toContain('id="db-master-url"')
 
     const mysqlHtml = render({ kind: 'mysql', url: 'mysql://u:p@host/db' })
+    expect(mysqlHtml).not.toContain('id="db-app-token"')
     expect(mysqlHtml).not.toContain('id="db-spark-ui-url"')
-    expect(mysqlHtml).not.toContain('id="db-spark-ui-platform-token"')
-    expect(mysqlHtml).not.toContain('id="db-history-url"')
-    expect(mysqlHtml).not.toContain('id="db-history-platform-token"')
+    expect(mysqlHtml).not.toContain('id="db-spark-jobs-url"')
+    expect(mysqlHtml).not.toContain('id="db-history-server-url"')
     expect(mysqlHtml).not.toContain('id="db-worker-url"')
+    expect(mysqlHtml).not.toContain('id="db-master-url"')
   })
 
-  it('masks the Spark UI publish address in edit mode and offers a reveal toggle', () => {
+  it('masks every Spark publish link in edit mode and offers a reveal toggle', () => {
     const html = render({ kind: 'spark', editing: true })
+    expect(html).toContain('id="db-connection-url" type="password"')
+    expect(html).toContain('id="db-app-token" type="password"')
     expect(html).toContain('id="db-spark-ui-url" type="password"')
-    expect(html).toContain('id="db-spark-ui-platform-token" type="password"')
-    expect(html).toContain('id="db-history-url" type="password"')
-    expect(html).toContain('id="db-history-platform-token" type="password"')
+    expect(html).toContain('id="db-spark-jobs-url" type="password"')
+    expect(html).toContain('id="db-history-server-url" type="password"')
     expect(html).toContain('id="db-worker-url" type="password"')
+    expect(html).toContain('id="db-master-url" type="password"')
   })
 
   it('masks the Worker UI publish link because it carries the token', () => {
@@ -108,52 +102,14 @@ describe('ConnectionStringFields', () => {
     expect(html).toContain(t('admin_db.worker_url'))
   })
 
-  it('shows pair validation alert only when exactly one History Server field is filled', () => {
-    // Both empty: no alert
-    expect(render({ kind: 'spark' })).not.toContain(t('admin_db.history_pair_hint'))
+  it('shows the token alert only when a publish link is filled without a token', () => {
+    const hint = t('admin_db.publish_link_token_hint')
+    expect(render({ kind: 'spark' })).not.toContain(hint)
+    expect(render({ kind: 'spark', historyServerUrl: 'https://history.example.com/?_token=t' })).not.toContain(hint)
 
-    // Both filled: no alert
-    expect(
-      render({
-        kind: 'spark',
-        historyUrl: 'https://history.example.com',
-        historyPlatformToken: 'history-token',
-      })
-    ).not.toContain(t('admin_db.history_pair_hint'))
-
-    // Only historyUrl: alert
-    const onlyUrlHtml = render({ kind: 'spark', historyUrl: 'https://history.example.com', historyPlatformToken: '' })
-    expect(onlyUrlHtml).toContain('role="alert"')
-    expect(onlyUrlHtml).toContain(t('admin_db.history_pair_hint'))
-
-    // Only historyPlatformToken: alert
-    const onlyTokenHtml = render({ kind: 'spark', historyUrl: '', historyPlatformToken: 'history-token' })
-    expect(onlyTokenHtml).toContain('role="alert"')
-    expect(onlyTokenHtml).toContain(t('admin_db.history_pair_hint'))
-  })
-
-  it('shows pair validation alert only when exactly one Spark UI field is filled', () => {
-    // Both empty: no alert
-    expect(render({ kind: 'spark' })).not.toContain(t('admin_db.spark_ui_pair_hint'))
-
-    // Both filled: no alert
-    expect(
-      render({
-        kind: 'spark',
-        uiUrl: 'https://spark-ui.example.com',
-        uiPlatformToken: 'ui-token',
-      })
-    ).not.toContain(t('admin_db.spark_ui_pair_hint'))
-
-    // Only uiUrl: alert
-    const onlyUrlHtml = render({ kind: 'spark', uiUrl: 'https://spark-ui.example.com', uiPlatformToken: '' })
-    expect(onlyUrlHtml).toContain('role="alert"')
-    expect(onlyUrlHtml).toContain(t('admin_db.spark_ui_pair_hint'))
-
-    // Only uiPlatformToken: alert
-    const onlyTokenHtml = render({ kind: 'spark', uiUrl: '', uiPlatformToken: 'ui-token' })
-    expect(onlyTokenHtml).toContain('role="alert"')
-    expect(onlyTokenHtml).toContain(t('admin_db.spark_ui_pair_hint'))
+    const missing = render({ kind: 'spark', historyServerUrl: 'https://history.example.com' })
+    expect(missing).toContain('role="alert"')
+    expect(missing).toContain(hint)
   })
 
   it('disables the test button until something is typed', () => {
@@ -162,12 +118,10 @@ describe('ConnectionStringFields', () => {
     expect(render({ url: 'postgresql://u:p@host/db' })).not.toContain('disabled')
   })
 
-  it('needs all three Spark values before it can test', () => {
-    const address = 'https://spark.example.com'
-    expect(render({ kind: 'spark', url: address })).toContain('disabled')
-    expect(render({ kind: 'spark', url: address, platformToken: 'p' })).toContain('disabled')
-    expect(render({ kind: 'spark', url: address, platformToken: 'p', appToken: '  ' })).toContain('disabled')
-    expect(render({ kind: 'spark', url: address, platformToken: 'p', appToken: 'a' })).not.toContain('disabled')
+  it('needs the Spark publish link and app token before it can test', () => {
+    const link = 'https://spark.example.com/?_token=t'
+    expect(render({ kind: 'spark', url: link })).toContain('disabled')
+    expect(render({ kind: 'spark', url: link, appToken: 'a' })).not.toContain('disabled')
   })
 
   it('shows a spinner and a busy label while testing', () => {
@@ -204,12 +158,13 @@ describe('ConnectionStringFields', () => {
 
   it('has the Spark copy in Chinese too', () => {
     setLocale('zh')
-    const html = render({ kind: 'spark', url: 'https://spark.example.com' })
-    expect(html).toContain('发布地址')
-    expect(html).toContain('平台令牌')
+    const html = render({ kind: 'spark', url: 'https://spark.example.com/?_token=t' })
+    expect(html).toContain('查询服务发布链接')
     expect(html).toContain('应用令牌')
-    expect(html).toContain('Spark UI 发布地址')
-    expect(html).toContain('Spark UI 平台令牌')
-    expect(html).toContain(t('admin_db.show_secret'))
+    expect(html).toContain('Spark UI 发布链接')
+    expect(html).toContain('Spark 作业发布链接')
+    expect(html).toContain('History Server 发布链接')
+    expect(html).toContain('Worker UI 发布链接')
+    expect(html).toContain('Master 发布链接')
   })
 })

@@ -13,26 +13,20 @@ import type { DbKind } from '../types'
 export type FormMode = 'add' | 'edit'
 
 export interface ConnectionValues {
-  /** Connection string for the SQL engines, the service's publish address for Spark. */
+  /** Connection string for the SQL engines, the Query Service publish link for Spark. */
   url: string
-  /** Spark only: the publish address' platform token. */
-  platformToken: string
-  /** Spark only: the service's app token. */
+  /** Spark only: the Query Service app token (X-Auth-Token). */
   appToken: string
-  /** Spark only: optional Spark UI publish address. */
-  uiUrl?: string
-  /** Spark only: optional Spark UI platform token. */
-  uiPlatformToken?: string
-  /** Spark only: optional Livy publish address. */
-  livyUrl?: string
-  /** Spark only: optional Livy platform token. */
-  livyPlatformToken?: string
-  /** Spark only: optional History Server publish address. */
-  historyUrl?: string
-  /** Spark only: optional History Server platform token. */
-  historyPlatformToken?: string
+  /** Spark only: optional Spark UI publish link (the full `?_token=` link). */
+  sparkUiUrl?: string
+  /** Spark only: optional Spark Jobs publish link (the full `?_token=` link). */
+  sparkJobsUrl?: string
+  /** Spark only: optional History Server publish link (the full `?_token=` link). */
+  historyServerUrl?: string
   /** Spark only: optional Worker UI publish link (the full `?_token=` link; the worker splits it). */
   workerUrl?: string
+  /** Spark only: optional Master publish link (the full `?_token=` link). */
+  masterUrl?: string
 }
 
 /**
@@ -47,22 +41,22 @@ export function providerPrefill(database?: { provider_custom?: string | null }):
 
 /** Whether the admin typed any pasted value at all — the only thing that needs a test again. */
 export function connectionTouched(values: ConnectionValues): boolean {
-  return [values.url, values.platformToken, values.appToken].some((value) => value.trim() !== '')
+  return [values.url, values.appToken].some((value) => value.trim() !== '')
 }
 
-/** Whether the admin typed any Spark UI field. */
+/** Whether the admin typed the Spark UI publish link. */
 export function sparkUiTouched(values: ConnectionValues): boolean {
-  return [values.uiUrl, values.uiPlatformToken].some((v) => (v?.trim() ?? '') !== '')
+  return (values.sparkUiUrl?.trim() ?? '') !== ''
 }
 
-/** Whether the admin typed any Livy field. */
-export function sparkLivyTouched(values: ConnectionValues): boolean {
-  return [values.livyUrl, values.livyPlatformToken].some((v) => (v?.trim() ?? '') !== '')
+/** Whether the admin typed the Spark Jobs publish link. */
+export function sparkJobsTouched(values: ConnectionValues): boolean {
+  return (values.sparkJobsUrl?.trim() ?? '') !== ''
 }
 
-/** Whether the admin typed any History Server field. */
+/** Whether the admin typed the History Server publish link. */
 export function sparkHistoryTouched(values: ConnectionValues): boolean {
-  return [values.historyUrl, values.historyPlatformToken].some((v) => (v?.trim() ?? '') !== '')
+  return (values.historyServerUrl?.trim() ?? '') !== ''
 }
 
 /** Whether the admin typed the Worker UI publish link. */
@@ -70,34 +64,31 @@ export function workerUrlTouched(values: ConnectionValues): boolean {
   return (values.workerUrl?.trim() ?? '') !== ''
 }
 
-/**
- * Spark UI publish address and platform token travel as a pair: both filled, or both left blank.
- * Filling only one is an incomplete pair that the server refuses with 400.
- */
-export function sparkUiPairValid(uiUrl?: string, uiPlatformToken?: string): boolean {
-  const u = uiUrl?.trim() ?? ''
-  const p = uiPlatformToken?.trim() ?? ''
-  return (u === '' && p === '') || (u !== '' && p !== '')
+/** Whether the admin typed the Master publish link. */
+export function masterUrlTouched(values: ConnectionValues): boolean {
+  return (values.masterUrl?.trim() ?? '') !== ''
 }
 
-/**
- * Livy publish address and platform token travel as a pair: both filled, or both left blank.
- * Filling only one is an incomplete pair that the server refuses with 400.
- */
-export function sparkLivyPairValid(livyUrl?: string, livyPlatformToken?: string): boolean {
-  const u = livyUrl?.trim() ?? ''
-  const p = livyPlatformToken?.trim() ?? ''
-  return (u === '' && p === '') || (u !== '' && p !== '')
-}
+// Query parameters that carry an address token, matching the worker's own split rules.
+const TOKEN_PARAMETERS = new Set(['_token', 'token', 'access_token'])
 
 /**
- * History Server publish address and platform token travel as a pair: both filled, or both left
- * blank. Filling only one is an incomplete pair that the server refuses with 400.
+ * Whether a filled publish link is missing its address token (`?_token=`). A clean link without
+ * the token is refused; the worker splits the token out and stores the clean address.
  */
-export function sparkHistoryPairValid(historyUrl?: string, historyPlatformToken?: string): boolean {
-  const u = historyUrl?.trim() ?? ''
-  const p = historyPlatformToken?.trim() ?? ''
-  return (u === '' && p === '') || (u !== '' && p !== '')
+export function publishLinkMissingToken(value?: string): boolean {
+  const trimmed = (value ?? '').trim()
+  if (trimmed === '') return false
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  } catch {
+    return false // Not a URL at all; the live test or the worker reports that, not this gate.
+  }
+  for (const key of parsed.searchParams.keys()) {
+    if (TOKEN_PARAMETERS.has(key.toLowerCase())) return false
+  }
+  return true
 }
 
 /** Whether the form may save, for the engine it currently holds. */
@@ -113,14 +104,12 @@ export function canSaveForm(args: {
   // A PATCH only carries a name when it has one; an edit without a name has nothing to save
   if (mode === 'edit' && name.trim() === '') return false
 
-  if (kind === 'spark' && !sparkUiPairValid(values.uiUrl, values.uiPlatformToken)) {
-    return false
-  }
-  if (kind === 'spark' && !sparkLivyPairValid(values.livyUrl, values.livyPlatformToken)) {
-    return false
-  }
-  if (kind === 'spark' && !sparkHistoryPairValid(values.historyUrl, values.historyPlatformToken)) {
-    return false
+  if (kind === 'spark') {
+    if (publishLinkMissingToken(values.url)) return false
+    if (publishLinkMissingToken(values.sparkUiUrl)) return false
+    if (publishLinkMissingToken(values.sparkJobsUrl)) return false
+    if (publishLinkMissingToken(values.historyServerUrl)) return false
+    if (publishLinkMissingToken(values.masterUrl)) return false
   }
 
   if (!isConnectionKind(kind)) {
@@ -131,7 +120,6 @@ export function canSaveForm(args: {
   const signature = connectionSignature({
     kind,
     url: values.url,
-    platformToken: values.platformToken,
     appToken: values.appToken,
   })
   if (mode === 'add') return canSaveConnection(signature, testedSignature)
@@ -140,64 +128,66 @@ export function canSaveForm(args: {
 
 export interface ConnectionPatch {
   connection_url?: string
-  platform_token?: string
   app_token?: string
   ui_url?: string
-  ui_platform_token?: string
   livy_url?: string
-  livy_platform_token?: string
   history_url?: string
-  history_platform_token?: string
   worker_ui_url?: string
+  master_ui_url?: string
 }
 
 /**
  * The connection part of an edit's PATCH body, or null when every field was left blank (the stored
- * registration stays as it is). Spark's three connection values travel as one group, each optional
- * UI endpoint (Spark UI, Livy, History Server) travels as its own URL/token pair, and the Worker UI
- * travels as a single publish link; a partial fill yields null — the form's gate already refuses to
- * save that.
+ * registration stays as it is). Spark's main connection (the Query Service publish link plus the
+ * app token) travels as one group, and each optional port (Spark UI, Spark Jobs, History Server,
+ * Worker UI, Master) travels as its own single publish link; a partial fill yields null — the
+ * form's gate already refuses to save that.
  */
 export function connectionPatch(kind: ConnectionKind, values: ConnectionValues): ConnectionPatch | null {
   const touched = connectionTouched(values)
   const uiTouched = kind === 'spark' && sparkUiTouched(values)
-  const livyTouched = kind === 'spark' && sparkLivyTouched(values)
+  const jobsTouched = kind === 'spark' && sparkJobsTouched(values)
   const historyTouched = kind === 'spark' && sparkHistoryTouched(values)
   const workerTouched = kind === 'spark' && workerUrlTouched(values)
+  const masterTouched = kind === 'spark' && masterUrlTouched(values)
 
-  if (!touched && !uiTouched && !livyTouched && !historyTouched && !workerTouched) return null
-  if (touched && connectionSignature({ kind, ...values }) === null) return null
-  if (uiTouched && !sparkUiPairValid(values.uiUrl, values.uiPlatformToken)) return null
-  if (livyTouched && !sparkLivyPairValid(values.livyUrl, values.livyPlatformToken)) return null
-  if (historyTouched && !sparkHistoryPairValid(values.historyUrl, values.historyPlatformToken)) return null
+  if (!touched && !uiTouched && !jobsTouched && !historyTouched && !workerTouched && !masterTouched) return null
+  if (touched && connectionSignature({ kind, url: values.url, appToken: values.appToken }) === null) return null
+  if (kind === 'spark') {
+    if (publishLinkMissingToken(values.url)) return null
+    if (uiTouched && publishLinkMissingToken(values.sparkUiUrl)) return null
+    if (jobsTouched && publishLinkMissingToken(values.sparkJobsUrl)) return null
+    if (historyTouched && publishLinkMissingToken(values.historyServerUrl)) return null
+    if (masterTouched && publishLinkMissingToken(values.masterUrl)) return null
+  }
 
   const result: ConnectionPatch = {}
 
   if (touched) {
     result.connection_url = values.url.trim()
     if (kind === 'spark') {
-      result.platform_token = values.platformToken.trim()
       result.app_token = values.appToken.trim()
     }
   }
 
-  if (uiTouched && values.uiUrl && values.uiPlatformToken) {
-    result.ui_url = values.uiUrl.trim()
-    result.ui_platform_token = values.uiPlatformToken.trim()
+  if (uiTouched && values.sparkUiUrl) {
+    result.ui_url = values.sparkUiUrl.trim()
   }
 
-  if (livyTouched && values.livyUrl && values.livyPlatformToken) {
-    result.livy_url = values.livyUrl.trim()
-    result.livy_platform_token = values.livyPlatformToken.trim()
+  if (jobsTouched && values.sparkJobsUrl) {
+    result.livy_url = values.sparkJobsUrl.trim()
   }
 
-  if (historyTouched && values.historyUrl && values.historyPlatformToken) {
-    result.history_url = values.historyUrl.trim()
-    result.history_platform_token = values.historyPlatformToken.trim()
+  if (historyTouched && values.historyServerUrl) {
+    result.history_url = values.historyServerUrl.trim()
   }
 
   if (workerTouched && values.workerUrl) {
     result.worker_ui_url = values.workerUrl.trim()
+  }
+
+  if (masterTouched && values.masterUrl) {
+    result.master_ui_url = values.masterUrl.trim()
   }
 
   return result
