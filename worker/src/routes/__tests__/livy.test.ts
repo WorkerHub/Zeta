@@ -1436,6 +1436,77 @@ describe('Driver-log archive', () => {
     expect(livyLogCalls).toBe(0)
   })
 
+  it('backfills app_id from the driver log at archive time for a batch that never read its log while running', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    await env.DB.prepare(`
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status)
+      VALUES ('b1', ?1, 202, 'u1', 'hdfs:///app.jar', NULL, 100, 'running')
+    `)
+      .bind(sparkDbId)
+      .run()
+
+    const logLines = [
+      '17/11/29 10:00:00 INFO Utils: Starting Spark',
+      '17/11/29 10:00:01 INFO StandaloneSchedulerBackend: Connected to Spark cluster with app ID app-20261129-0202',
+      '17/11/29 10:00:02 INFO StandaloneSchedulerBackend: Application registered',
+    ]
+    mockFetchHandler = (url) => {
+      if (url === `${LIVY_URL}/batches/202`) {
+        return new Response(JSON.stringify({ id: 202, state: 'success' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      if (url === `${LIVY_URL}/batches/202/log?from=0&size=${MAX_LOG_LINES}`) {
+        return new Response(JSON.stringify({ id: 202, from: 0, size: 3, total: 3, log: logLines }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+    }
+
+    const listRes = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches`, {
+      headers: await bearer(env, 'u1', 'member'),
+    })
+    expect(listRes.status).toBe(200)
+
+    const row = await env.DB.prepare('SELECT status, app_id, log_body FROM livy_batches WHERE id = ?1')
+      .bind('b1')
+      .first<{ status: string; app_id: string | null; log_body: string | null }>()
+    expect(row?.status).toBe('success')
+    expect(row?.app_id).toBe('app-20261129-0202')
+    expect(row?.log_body).toBe(logLines.join('\n'))
+  })
+
+  it('backfills app_id from an already-archived body when the log is read from the archive', async () => {
+    const { env, sparkDbId } = await createTestEnv()
+    const logLines = [
+      '17/11/29 10:00:00 INFO Utils: Starting Spark',
+      '17/11/29 10:00:01 INFO StandaloneSchedulerBackend: Connected to Spark cluster with app ID app-20261129-0203',
+    ]
+    await env.DB.prepare(`
+      INSERT INTO livy_batches (id, database_id, batch_id, user_id, file, class_name, created_at, status, log_body, log_truncated, log_archived_at)
+      VALUES ('b1', ?1, 203, 'u1', 'hdfs:///app.jar', NULL, 100, 'success', ?2, 0, 100)
+    `)
+      .bind(sparkDbId, logLines.join('\n'))
+      .run()
+
+    // The archived branch must not hit Livy: it serves from Zeta's copy and only backfills app_id.
+    mockFetchHandler = () => new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } })
+
+    const logRes = await callWorker(env, `/api/databases/${sparkDbId}/livy/batches/203/log`, {
+      headers: await bearer(env, 'u1', 'member'),
+    })
+    expect(logRes.status).toBe(200)
+    expect(await logRes.json()).toMatchObject({ id: 203, archived: true })
+
+    const row = await env.DB.prepare('SELECT app_id FROM livy_batches WHERE id = ?1')
+      .bind('b1')
+      .first<{ app_id: string | null }>()
+    expect(row?.app_id).toBe('app-20261129-0203')
+  })
+
   it('keeps reading live from Livy for a non-terminal batch', async () => {
     const { env, sparkDbId } = await createTestEnv()
     await env.DB.prepare(`
