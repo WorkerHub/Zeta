@@ -13,17 +13,17 @@ import {
 } from '../database-form'
 import { connectionSignature } from '../connection-string'
 
-const untouched = { url: '', appToken: '' }
-const tested = (values: { url: string; appToken?: string }, kind: 'postgres' | 'mysql' | 'spark') =>
-  connectionSignature({ kind, url: values.url, appToken: values.appToken })
+const untouched = { url: '' }
+const tested = (values: { url: string }, kind: 'postgres' | 'mysql' | 'spark') =>
+  connectionSignature({ kind, url: values.url })
 
-const sparkValues = { url: 'https://spark.example.com/?_token=platform-token', appToken: 'a' }
+const sparkValues = { url: 'https://spark.example.com/?_token=platform-token' }
 
 describe('connectionTouched', () => {
-  it('is false only while every field is blank', () => {
+  it('is false only while the connection string is blank', () => {
     expect(connectionTouched(untouched)).toBe(false)
-    expect(connectionTouched({ url: '  ', appToken: '' })).toBe(false)
-    expect(connectionTouched({ url: '', appToken: 'a' })).toBe(true)
+    expect(connectionTouched({ url: '  ' })).toBe(false)
+    expect(connectionTouched({ url: 'a' })).toBe(true)
   })
 })
 
@@ -111,7 +111,7 @@ describe('publishLinkMissingToken', () => {
 
 describe('canSaveForm', () => {
   it('needs a passing test for a new pasted-value target', () => {
-    const values = { url: 'postgresql://u:p@host/db', appToken: '' }
+    const values = { url: 'postgresql://u:p@host/db' }
     const base = { mode: 'add' as const, kind: 'postgres' as const, name: '', cfDatabaseId: '', values }
     expect(canSaveForm({ ...base, testedSignature: null })).toBe(false)
     expect(canSaveForm({ ...base, testedSignature: tested(values, 'postgres') })).toBe(true)
@@ -144,7 +144,7 @@ describe('canSaveForm', () => {
   })
 
   it('demands a test again as soon as the pasted values change', () => {
-    const values = { url: 'postgresql://u:p@new/db', appToken: '' }
+    const values = { url: 'postgresql://u:p@new/db' }
     const args = {
       mode: 'edit' as const,
       kind: 'postgres' as const,
@@ -157,13 +157,13 @@ describe('canSaveForm', () => {
     expect(canSaveForm({ ...args, testedSignature: tested(values, 'postgres') })).toBe(true)
   })
 
-  it('will not save a Spark target whose main connection is only partly filled in', () => {
+  it('will not save a Spark target whose main connection has not been tested', () => {
     const args = {
       mode: 'edit' as const,
       kind: 'spark' as const,
       name: 'Spark',
       cfDatabaseId: '',
-      values: { url: 'https://spark.example.com/?_token=t', appToken: '' },
+      values: { url: 'https://spark.example.com/?_token=t' },
       testedSignature: null,
     }
     expect(canSaveForm(args)).toBe(false)
@@ -234,16 +234,15 @@ describe('connectionPatch', () => {
   })
 
   it('sends the trimmed connection string for a SQL engine', () => {
-    expect(connectionPatch('mysql', { url: '  mysql://u:p@host/db  ', appToken: '' })).toEqual({
+    expect(connectionPatch('mysql', { url: '  mysql://u:p@host/db  ' })).toEqual({
       connection_url: 'mysql://u:p@host/db',
     })
   })
 
-  it('sends the Spark main connection as one group, and nothing while it is incomplete', () => {
-    expect(connectionPatch('spark', { url: 'https://spark.example.com/?_token=t', appToken: '' })).toBe(null)
-    expect(connectionPatch('spark', { url: ' https://spark.example.com/?_token=t ', appToken: ' a ' })).toEqual({
+  it('sends the Spark main connection, and nothing while its link is missing', () => {
+    expect(connectionPatch('spark', { url: '' })).toBe(null)
+    expect(connectionPatch('spark', { url: ' https://spark.example.com/?_token=t ' })).toEqual({
       connection_url: 'https://spark.example.com/?_token=t',
-      app_token: 'a',
     })
   })
 
@@ -255,7 +254,6 @@ describe('connectionPatch', () => {
       })
     ).toEqual({
       connection_url: sparkValues.url,
-      app_token: sparkValues.appToken,
       ui_url: 'https://spark-ui.example.com/?_token=t',
     })
   })
@@ -264,7 +262,6 @@ describe('connectionPatch', () => {
     expect(
       connectionPatch('spark', {
         url: '',
-        appToken: '',
         sparkUiUrl: 'https://spark-ui.example.com/?_token=t',
       })
     ).toEqual({ ui_url: 'https://spark-ui.example.com/?_token=t' })
@@ -287,7 +284,6 @@ describe('connectionPatch', () => {
       })
     ).toEqual({
       connection_url: sparkValues.url,
-      app_token: sparkValues.appToken,
       livy_url: 'https://spark-jobs.example.com/?_token=t',
     })
   })
@@ -300,7 +296,6 @@ describe('connectionPatch', () => {
       })
     ).toEqual({
       connection_url: sparkValues.url,
-      app_token: sparkValues.appToken,
       history_url: 'https://history.example.com/?_token=t',
     })
   })
@@ -313,7 +308,6 @@ describe('connectionPatch', () => {
       })
     ).toEqual({
       connection_url: sparkValues.url,
-      app_token: sparkValues.appToken,
       worker_ui_url: 'https://worker.example.com/?_token=t',
     })
   })
@@ -326,7 +320,6 @@ describe('connectionPatch', () => {
       })
     ).toEqual({
       connection_url: sparkValues.url,
-      app_token: sparkValues.appToken,
       master_ui_url: 'https://master.example.com/?_token=t',
     })
   })

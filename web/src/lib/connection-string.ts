@@ -20,22 +20,16 @@ export interface ConnectionValues {
   kind: ConnectionKind
   /** Connection string for the SQL engines, the Query Service publish link for Spark. */
   url: string
-  /** Spark only: the Query Service app token (X-Auth-Token). */
-  appToken?: string
 }
 
 /**
- * What a passing test vouches for: the engine plus every value that went into it. Spark needs the
- * publish link plus the app token; the SQL engines need only their connection string. Returns null
- * while a required value is missing, so an incomplete form can never be saved.
+ * What a passing test vouches for: the engine plus the value pasted into it. Returns null while the
+ * value is missing, so an incomplete form can never be saved.
  */
 export function connectionSignature(values: ConnectionValues): string | null {
   const url = values.url.trim()
   if (!url) return null
-  if (values.kind !== 'spark') return JSON.stringify([values.kind, url])
-  const appToken = values.appToken?.trim() ?? ''
-  if (!appToken) return null
-  return JSON.stringify([values.kind, url, appToken])
+  return JSON.stringify([values.kind, url])
 }
 
 /** Whether what is in the form right now is exactly what the last passing test ran against. */

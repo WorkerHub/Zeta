@@ -15,8 +15,6 @@ export type FormMode = 'add' | 'edit'
 export interface ConnectionValues {
   /** Connection string for the SQL engines, the Query Service publish link for Spark. */
   url: string
-  /** Spark only: the Query Service app token (X-Auth-Token). */
-  appToken: string
   /** Spark only: optional Spark UI publish link (the full `?_token=` link). */
   sparkUiUrl?: string
   /** Spark only: optional Spark Jobs publish link (the full `?_token=` link). */
@@ -41,7 +39,7 @@ export function providerPrefill(database?: { provider_custom?: string | null }):
 
 /** Whether the admin typed any pasted value at all — the only thing that needs a test again. */
 export function connectionTouched(values: ConnectionValues): boolean {
-  return [values.url, values.appToken].some((value) => value.trim() !== '')
+  return values.url.trim() !== ''
 }
 
 /** Whether the admin typed the Spark UI publish link. */
@@ -122,7 +120,6 @@ export function canSaveForm(args: {
   const signature = connectionSignature({
     kind,
     url: values.url,
-    appToken: values.appToken,
   })
   if (mode === 'add') return canSaveConnection(signature, testedSignature)
   return !connectionTouched(values) || canSaveConnection(signature, testedSignature)
@@ -130,7 +127,6 @@ export function canSaveForm(args: {
 
 export interface ConnectionPatch {
   connection_url?: string
-  app_token?: string
   ui_url?: string
   livy_url?: string
   history_url?: string
@@ -140,10 +136,9 @@ export interface ConnectionPatch {
 
 /**
  * The connection part of an edit's PATCH body, or null when every field was left blank (the stored
- * registration stays as it is). Spark's main connection (the Query Service publish link plus the
- * app token) travels as one group, and each optional port (Spark UI, Spark Jobs, History Server,
- * Worker UI, Master) travels as its own single publish link; a partial fill yields null — the
- * form's gate already refuses to save that.
+ * registration stays as it is). Spark's main connection is the Query Service publish link, and each
+ * optional port (Spark UI, Spark Jobs, History Server, Worker UI, Master) travels as its own single
+ * publish link; a partial fill yields null — the form's gate already refuses to save that.
  */
 export function connectionPatch(kind: ConnectionKind, values: ConnectionValues): ConnectionPatch | null {
   const touched = connectionTouched(values)
@@ -154,7 +149,7 @@ export function connectionPatch(kind: ConnectionKind, values: ConnectionValues):
   const masterTouched = kind === 'spark' && masterUrlTouched(values)
 
   if (!touched && !uiTouched && !jobsTouched && !historyTouched && !workerTouched && !masterTouched) return null
-  if (touched && connectionSignature({ kind, url: values.url, appToken: values.appToken }) === null) return null
+  if (touched && connectionSignature({ kind, url: values.url }) === null) return null
   if (kind === 'spark') {
     if (publishLinkMissingToken(values.url)) return null
     if (uiTouched && publishLinkMissingToken(values.sparkUiUrl)) return null
@@ -167,9 +162,6 @@ export function connectionPatch(kind: ConnectionKind, values: ConnectionValues):
 
   if (touched) {
     result.connection_url = values.url.trim()
-    if (kind === 'spark') {
-      result.app_token = values.appToken.trim()
-    }
   }
 
   if (uiTouched && values.sparkUiUrl) {

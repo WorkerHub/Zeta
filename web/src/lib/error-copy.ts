@@ -6,7 +6,6 @@
 export type SparkErrorCode =
   | 'spark_stopped'
   | 'spark_not_ready'
-  | 'spark_app_token'
   | 'spark_publish_token'
   // A rejected profile key (§5.2): the body carries the offending `key` so the UI can name it.
   | 'startup_key_in_profile'
@@ -20,7 +19,6 @@ export type SparkErrorCode =
 const COPY_KEYS: Record<SparkErrorCode, string> = {
   spark_stopped: 'spark_error.spark_stopped',
   spark_not_ready: 'spark_error.spark_not_ready',
-  spark_app_token: 'spark_error.spark_app_token',
   spark_publish_token: 'spark_error.spark_publish_token',
   startup_key_in_profile: 'spark_error.startup_key_in_profile',
   invalid_key: 'spark_error.invalid_key',
@@ -37,7 +35,6 @@ export type SparkErrorKind = 'engine' | 'profile' | 'context' | null
 const KIND: Record<SparkErrorCode, Exclude<SparkErrorKind, null>> = {
   spark_stopped: 'engine',
   spark_not_ready: 'engine',
-  spark_app_token: 'engine',
   spark_publish_token: 'engine',
   startup_key_in_profile: 'profile',
   invalid_key: 'profile',

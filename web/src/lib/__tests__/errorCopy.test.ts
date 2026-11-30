@@ -46,7 +46,6 @@ describe('errorCodeText', () => {
     const codes = [
       'spark_stopped',
       'spark_not_ready',
-      'spark_app_token',
       'spark_publish_token',
       'startup_key_in_profile',
       'invalid_key',

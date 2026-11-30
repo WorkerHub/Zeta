@@ -160,7 +160,6 @@ export const translations: Record<Locale, Record<string, string>> = {
       'The Spark machine is stopped — an administrator must start it in Instabox before you can query.',
     'spark_error.spark_not_ready':
       'The Spark machine is starting or temporarily unreachable. Please try again shortly.',
-    'spark_error.spark_app_token': 'The Spark app token was rejected. Ask an administrator to check the registration.',
     'spark_error.spark_publish_token':
       'The publish address rejected its access token. Ask an administrator to republish and update the registration.',
     'spark_error.startup_key_in_profile': 'Parameter {key} is startup-level — change it in the instance configuration.',
@@ -319,7 +318,6 @@ export const translations: Record<Locale, Record<string, string>> = {
       'TiDB Cloud Starter only (the TiDB Cloud free instance) — a plain MySQL/MariaDB server cannot be registered here. Paste its mysql:// connection string; it is tested live before it is stored, and a failed test saves nothing.',
     'admin_db.query_service_url': 'Query Service Publish URL',
     'admin_db.query_service_url_placeholder': 'https://your-spark-service.example.com/?_token=…',
-    'admin_db.spark_app_token': 'App token',
     'admin_db.spark_ui_url': 'Spark UI Publish URL',
     'admin_db.spark_ui_url_placeholder': 'https://your-spark-ui.example.com/?_token=…',
     'admin_db.spark_jobs_url': 'Spark Jobs Publish URL',
@@ -347,8 +345,6 @@ export const translations: Record<Locale, Record<string, string>> = {
       'mysql://user:password@gateway01.<region>.prod.aws.tidbcloud.com:4000/test',
     'admin_db.connection_url_hint_mysql':
       'TiDB Cloud Starter (TiDB Cloud free instance) only — a plain MySQL/MariaDB server is not supported. The string is tested live before it is stored; the port is pinned to 4000 and extra parameters are dropped.',
-    'admin_db.show_secret': 'Show token',
-    'admin_db.hide_secret': 'Hide token',
     'admin_db.show_connection_url': 'Show connection string',
     'admin_db.hide_connection_url': 'Hide connection string',
     'admin_db.test_connection': 'Test connection',
@@ -753,7 +749,6 @@ export const translations: Record<Locale, Record<string, string>> = {
     // 后端按 code 分类的 Spark 失败（报告 §2.6 定稿文案）
     'spark_error.spark_stopped': 'Spark 机器已停止运行，需要管理员在 Instabox 启动后才能查询。',
     'spark_error.spark_not_ready': 'Spark 机器正在启动或暂时不可达，请稍后重试。',
-    'spark_error.spark_app_token': 'Spark 应用令牌被拒，请管理员检查登记信息。',
     'spark_error.spark_publish_token': '发布地址的访问令牌被拒，请管理员重新发布并更新登记信息。',
     'spark_error.startup_key_in_profile': '参数 {key} 为启动级参数，请到实例配置中修改。',
     'spark_error.invalid_key': '无效的 Spark 配置键或值：{key}。',
@@ -907,7 +902,6 @@ export const translations: Record<Locale, Record<string, string>> = {
       '仅支持 TiDB Cloud Starter（TiDB Cloud 免费实例）——普通 MySQL/MariaDB 无法在此登记。粘贴实例的 mysql:// 连接串，保存前会实连测试一次，测试不通过不会落库。',
     'admin_db.query_service_url': '查询服务发布链接',
     'admin_db.query_service_url_placeholder': 'https://你的-spark-服务地址/?_token=…',
-    'admin_db.spark_app_token': '应用令牌',
     'admin_db.spark_ui_url': 'Spark UI 发布链接',
     'admin_db.spark_ui_url_placeholder': 'https://你的-spark-ui-服务地址/?_token=…',
     'admin_db.spark_jobs_url': 'Spark 作业发布链接',
@@ -935,8 +929,6 @@ export const translations: Record<Locale, Record<string, string>> = {
       'mysql://用户:password@gateway01.<区域>.prod.aws.tidbcloud.com:4000/test',
     'admin_db.connection_url_hint_mysql':
       '仅支持 TiDB Cloud Starter（TiDB Cloud 免费实例），不支持普通 MySQL/MariaDB。保存前会实连测试；端口固定为 4000，多余参数会被剔除。',
-    'admin_db.show_secret': '显示令牌',
-    'admin_db.hide_secret': '隐藏令牌',
     'admin_db.show_connection_url': '显示连接串',
     'admin_db.hide_connection_url': '隐藏连接串',
     'admin_db.test_connection': '测试连接',
