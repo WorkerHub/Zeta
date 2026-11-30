@@ -251,7 +251,7 @@ export default function SparkJobsPage() {
                                 </button>
                               </div>
                             </div>
-                            <div className="p-3 overflow-x-auto font-mono text-caption [scrollbar-width:thin]">
+                            <div className="p-3 font-mono text-caption whitespace-pre-wrap break-words">
                               {logLoading ? (
                                 <div className="flex items-center gap-2 text-ink-400">
                                   <Loader2 size={12} className="animate-spin" />
@@ -262,9 +262,7 @@ export default function SparkJobsPage() {
                               ) : logLines.length > 0 ? (
                                 logLines.map((line, i) => (
                                   // biome-ignore lint/suspicious/noArrayIndexKey: log lines have no stable id
-                                  <div key={i} className="whitespace-nowrap">
-                                    {line}
-                                  </div>
+                                  <div key={i}>{line}</div>
                                 ))
                               ) : (
                                 <span className="text-ink-500">{t('livy.no_logs')}</span>
