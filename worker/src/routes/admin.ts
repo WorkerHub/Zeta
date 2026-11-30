@@ -717,12 +717,27 @@ admin.patch('/databases/:id', async (c) => {
     ) {
       try {
         const existing = JSON.parse(await openSecret(c.env, row.connection_secret))
-        if (uiUrlToPass === undefined) uiUrlToPass = existing.ui_url
-        if (uiTokenToPass === undefined) uiTokenToPass = existing.ui_platform_token
-        if (livyUrlToPass === undefined) livyUrlToPass = existing.livy_url
-        if (livyTokenToPass === undefined) livyTokenToPass = existing.livy_platform_token
-        if (historyUrlToPass === undefined) historyUrlToPass = existing.history_url
-        if (historyTokenToPass === undefined) historyTokenToPass = existing.history_platform_token
+        // The same-field groups (ui/livy/history) now travel as a single publish link whose token
+        // rides in `?_token=`. When the body already sent the link, do not backfill the stored token
+        // alongside it — normalizeSparkAccess would then see both shapes and refuse the merge.
+        if (uiUrlToPass === undefined) {
+          uiUrlToPass = existing.ui_url
+          if (uiTokenToPass === undefined) uiTokenToPass = existing.ui_platform_token
+        } else if (typeof uiUrlToPass === 'string' && publishLinkCarriesToken(uiUrlToPass)) {
+          uiTokenToPass = undefined
+        }
+        if (livyUrlToPass === undefined) {
+          livyUrlToPass = existing.livy_url
+          if (livyTokenToPass === undefined) livyTokenToPass = existing.livy_platform_token
+        } else if (typeof livyUrlToPass === 'string' && publishLinkCarriesToken(livyUrlToPass)) {
+          livyTokenToPass = undefined
+        }
+        if (historyUrlToPass === undefined) {
+          historyUrlToPass = existing.history_url
+          if (historyTokenToPass === undefined) historyTokenToPass = existing.history_platform_token
+        } else if (typeof historyUrlToPass === 'string' && publishLinkCarriesToken(historyUrlToPass)) {
+          historyTokenToPass = undefined
+        }
         if (workerUiUrlToPass === undefined) {
           const workerUrl = typeof existing.worker_url === 'string' ? existing.worker_url : ''
           const workerToken = typeof existing.worker_platform_token === 'string' ? existing.worker_platform_token : ''

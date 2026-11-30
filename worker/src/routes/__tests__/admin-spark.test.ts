@@ -510,6 +510,54 @@ describe('PATCH /api/admin/databases/:id (kind=spark)', () => {
     expect(unsealed.ui_platform_token).toBe(uiToken)
   })
 
+  it('replaces the Spark UI publish link when connection_url and ui_url arrive in the same PATCH', async () => {
+    const e = env()
+    // Seed with an existing Spark UI pair so the connection_url branch would backfill the old token
+    // if it treated ui_url as the legacy two-field shape.
+    const sealed = await sealSecret(
+      e,
+      JSON.stringify({
+        url: URL,
+        platform_token: PLATFORM,
+        app_token: APP,
+        ui_url: 'https://old-ui.publish.example.dev',
+        ui_platform_token: 'old-ui-token',
+      })
+    )
+    await e.DB.prepare(
+      `INSERT INTO d1_databases (id, name, binding_name, cf_database_id, kind, connection_secret, is_active, created_at)
+       VALUES ('sp_ui', 'spark', 'spark:sp_ui', NULL, 'spark', ?1, 1, 0)`
+    )
+      .bind(sealed)
+      .run()
+
+    spark.queue.push({ kind: 'ok' })
+    const newUiUrl = 'https://new-ui.publish.example.dev'
+    const newUiToken = 'new-ui-token'
+    const res = await callWorker(e, '/api/admin/databases/sp_ui', {
+      ...postJson(
+        {
+          connection_url: `https://${HOST}/spark/?_token=new-platform`,
+          app_token: 'new-app',
+          ui_url: `${newUiUrl}/?_token=${newUiToken}`,
+        },
+        { headers: await adminHeaders(e) }
+      ),
+      method: 'PATCH',
+    })
+    expect(res.status).toBe(200)
+
+    const unsealed = JSON.parse(await openSecret(e, (await listRows(e))[0]!.connection_secret as string))
+    expect(unsealed).toMatchObject({
+      url: `${URL}/spark`,
+      platform_token: 'new-platform',
+      app_token: 'new-app',
+      ui_url: newUiUrl,
+      ui_platform_token: newUiToken,
+    })
+    expect(unsealed.ui_platform_token).not.toBe('old-ui-token')
+  })
+
   it('updates the Livy publish link on an existing spark row without re-testing or re-entering connection_url', async () => {
     const e = env()
     const id = await seed(e)
