@@ -1,10 +1,17 @@
-import type { D1Database, Fetcher, KVNamespace } from '@cloudflare/workers-types'
+import type { D1Database, Fetcher, KVNamespace, R2Bucket } from '@cloudflare/workers-types'
 
 export interface Env {
   // App storage
   DB: D1Database
   KV: KVNamespace
   ASSETS: Fetcher
+  // R2 bucket for Spark jar uploads (see lib/r2-presign.ts). The binding serves server-side
+  // HEAD/DELETE; the bucket name and the S3 SigV4 credentials are injected at deploy time and
+  // used only to presign upload/download URLs — real IDs never appear in public code.
+  SPARK_JARS: R2Bucket
+  R2_JAR_BUCKET?: string
+  R2_ACCESS_KEY_ID: string
+  R2_SECRET_ACCESS_KEY: string
   // Secrets (set via CF dashboard)
   JWT_SECRET: string
   ENCRYPTION_KEY: string // 64-char hex string (32 bytes) for AES-GCM TOTP encryption and sealed DB connection strings
@@ -186,4 +193,15 @@ export interface LivyBatchRow {
   log_truncated: number
   // Unix seconds when the log was archived; the 7-day cleanup keyed on it.
   log_archived_at: number | null
+}
+
+export interface SparkJarUploadRow {
+  id: string
+  user_id: string
+  key: string
+  filename: string
+  size_bytes: number
+  sha256: string
+  expires_at: number
+  created_at: number
 }
