@@ -3,7 +3,7 @@ import { canSaveConnection, connectionSignature, describeTestResult } from '../c
 
 const pg = 'postgresql://u:' + 's3cr' + 'et' + '@ep-cool-pooler.eu-central-1.aws.neon.tech/db?sslmode=require'
 const my = 'mysql://u:' + 's3cr' + 'et' + '@gateway01.us-east-1.prod.aws.tidbcloud.com:4000/test'
-const spark = { url: 'https://spark.example.com/?_token=platform-token', appToken: 'app-token' }
+const spark = { url: 'https://spark.example.com/?_token=platform-token' }
 
 describe('connectionSignature', () => {
   it('covers the engine and the value pasted into it', () => {
@@ -14,18 +14,14 @@ describe('connectionSignature', () => {
     expect(connectionSignature({ kind: 'mysql', url: my })).not.toBe(connectionSignature({ kind: 'mysql', url: pg }))
   })
 
-  it('needs the Spark publish link and app token', () => {
-    expect(connectionSignature({ kind: 'spark', ...spark })).not.toBeNull()
-    expect(connectionSignature({ kind: 'spark', url: spark.url, appToken: '   ' })).toBeNull()
-    expect(connectionSignature({ kind: 'spark', ...spark, url: '' })).toBeNull()
+  it('needs the Spark publish link', () => {
+    expect(connectionSignature({ kind: 'spark', url: spark.url })).not.toBeNull()
+    expect(connectionSignature({ kind: 'spark', url: '   ' })).toBeNull()
   })
 
-  it('changes when the Spark publish link or app token changes', () => {
-    const tested = connectionSignature({ kind: 'spark', ...spark })
-    expect(connectionSignature({ kind: 'spark', ...spark, appToken: 'other' })).not.toBe(tested)
-    expect(
-      connectionSignature({ kind: 'spark', url: 'https://spark.example.com/?_token=other', appToken: spark.appToken })
-    ).not.toBe(tested)
+  it('changes when the Spark publish link changes', () => {
+    const tested = connectionSignature({ kind: 'spark', url: spark.url })
+    expect(connectionSignature({ kind: 'spark', url: 'https://spark.example.com/?_token=other' })).not.toBe(tested)
   })
 })
 
@@ -46,8 +42,7 @@ describe('canSaveConnection', () => {
   })
 
   it('blocks the save while a required value is missing', () => {
-    const incomplete = connectionSignature({ kind: 'spark', url: spark.url })
-    expect(canSaveConnection(incomplete, incomplete)).toBe(false)
+    expect(connectionSignature({ kind: 'spark', url: '   ' })).toBeNull()
     expect(canSaveConnection(null, null)).toBe(false)
   })
 })

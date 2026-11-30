@@ -9,8 +9,6 @@ interface Props {
   kind: ConnectionKind
   /** Connection string (PostgreSQL/MySQL) or the Query Service publish link. */
   url: string
-  /** Spark only: the Query Service app token (X-Auth-Token). */
-  appToken: string
   /** Spark only: optional Spark UI publish link. */
   sparkUiUrl?: string
   /** Spark only: optional Spark Jobs publish link. */
@@ -27,7 +25,6 @@ interface Props {
   /** Detail of the last passing test, e.g. "PostgreSQL 18.6 · 320 ms". */
   testInfo: string
   onUrlChange: (url: string) => void
-  onAppTokenChange: (token: string) => void
   onSparkUiUrlChange?: (url: string) => void
   onSparkJobsUrlChange?: (url: string) => void
   onHistoryServerUrlChange?: (url: string) => void
@@ -41,7 +38,7 @@ interface Props {
   editing?: boolean
 }
 
-type Field = 'url' | 'app' | 'sparkUiUrl' | 'sparkJobsUrl' | 'historyServerUrl' | 'workerUrl' | 'masterUrl'
+type Field = 'url' | 'sparkUiUrl' | 'sparkJobsUrl' | 'historyServerUrl' | 'workerUrl' | 'masterUrl'
 
 function RevealToggle({ revealed, label, onToggle }: { revealed: boolean; label: string; onToggle: () => void }) {
   return (
@@ -61,12 +58,11 @@ function RevealToggle({ revealed, label, onToggle }: { revealed: boolean; label:
  * The values block of the registration form: a masked field per pasted secret, the test-connection
  * button and its outcome. Pure presentation — the page owns the state machine, and the engine only
  * decides which fields and which copy are shown. SparkSQL is one service addressed by a set of
- * publish links: the Query Service (plus its app token) and one link per optional port.
+ * publish links: the Query Service publish link and one link per optional port.
  */
 export default function ConnectionStringFields({
   kind,
   url,
-  appToken,
   sparkUiUrl = '',
   sparkJobsUrl = '',
   historyServerUrl = '',
@@ -76,7 +72,6 @@ export default function ConnectionStringFields({
   testError,
   testInfo,
   onUrlChange,
-  onAppTokenChange,
   onSparkUiUrlChange,
   onSparkJobsUrlChange,
   onHistoryServerUrlChange,
@@ -88,7 +83,6 @@ export default function ConnectionStringFields({
   const { t } = useLocale()
   const [revealed, setRevealed] = useState<Record<Field, boolean>>({
     url: false,
-    app: false,
     sparkUiUrl: false,
     sparkJobsUrl: false,
     historyServerUrl: false,
@@ -100,9 +94,8 @@ export default function ConnectionStringFields({
   const spark = kind === 'spark'
   const mysql = kind === 'mysql'
 
-  // Spark can only be tested once the publish link and its app token are there; a connection string
-  // alone speaks for the other two engines.
-  const incomplete = spark ? url.trim() === '' || appToken.trim() === '' : url.trim() === ''
+  // A target can only be tested once its pasted value is there.
+  const incomplete = url.trim() === ''
 
   const urlMissingToken = spark && publishLinkMissingToken(url)
   const sparkUiMissingToken = spark && publishLinkMissingToken(sparkUiUrl)
@@ -217,62 +210,36 @@ export default function ConnectionStringFields({
         </p>
       )}
 
-      {spark && (
-        <>
-          <div className="space-y-2 pt-1">
-            <label htmlFor="db-app-token" className="label">
-              {t('admin_db.spark_app_token')}
+      {spark &&
+        publishLinks.map((link) => (
+          <div key={link.field} className="space-y-2 pt-1">
+            <label htmlFor={link.id} className="label">
+              {t(link.label)}
             </label>
             <div className="relative">
               <input
-                id="db-app-token"
-                type={revealed.app ? 'text' : 'password'}
+                id={link.id}
+                type={revealed[link.field] ? 'text' : 'password'}
                 className="input pr-11 font-mono text-caption"
-                value={appToken}
-                onChange={(e) => onAppTokenChange(e.target.value)}
-                placeholder={editing ? t('admin_db.connection_unchanged') : undefined}
+                value={link.value}
+                onChange={(e) => link.onChange(e.target.value)}
+                placeholder={t(editing ? 'admin_db.connection_unchanged' : link.placeholder)}
                 autoComplete="off"
                 spellCheck={false}
               />
               <RevealToggle
-                revealed={revealed.app}
-                label={revealed.app ? t('admin_db.hide_secret') : t('admin_db.show_secret')}
-                onToggle={() => toggle('app')}
+                revealed={revealed[link.field]}
+                label={revealed[link.field] ? t('admin_db.hide_connection_url') : t('admin_db.show_connection_url')}
+                onToggle={() => toggle(link.field)}
               />
             </div>
+            {link.missingToken && (
+              <p role="alert" className="text-caption text-danger-600">
+                {t('admin_db.publish_link_token_hint')}
+              </p>
+            )}
           </div>
-
-          {publishLinks.map((link) => (
-            <div key={link.field} className="space-y-2 pt-1">
-              <label htmlFor={link.id} className="label">
-                {t(link.label)}
-              </label>
-              <div className="relative">
-                <input
-                  id={link.id}
-                  type={revealed[link.field] ? 'text' : 'password'}
-                  className="input pr-11 font-mono text-caption"
-                  value={link.value}
-                  onChange={(e) => link.onChange(e.target.value)}
-                  placeholder={t(editing ? 'admin_db.connection_unchanged' : link.placeholder)}
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-                <RevealToggle
-                  revealed={revealed[link.field]}
-                  label={revealed[link.field] ? t('admin_db.hide_connection_url') : t('admin_db.show_connection_url')}
-                  onToggle={() => toggle(link.field)}
-                />
-              </div>
-              {link.missingToken && (
-                <p role="alert" className="text-caption text-danger-600">
-                  {t('admin_db.publish_link_token_hint')}
-                </p>
-              )}
-            </div>
-          ))}
-        </>
-      )}
+        ))}
 
       <div className="flex flex-wrap items-center gap-3">
         <button

@@ -13,12 +13,10 @@ function render(props: Partial<Parameters<typeof ConnectionStringFields>[0]>) {
     <ConnectionStringFields
       kind="postgres"
       url=""
-      appToken=""
       testState={'idle' as ConnectionTestState}
       testError=""
       testInfo=""
       onUrlChange={noop}
-      onAppTokenChange={noop}
       onTest={noop}
       {...props}
     />
@@ -44,12 +42,10 @@ describe('ConnectionStringFields', () => {
     expect(t('admin_db.connection_url_hint_mysql')).toMatch(/MySQL/)
   })
 
-  it('asks a Spark target for its publish links and app token', () => {
+  it('asks a Spark target for its publish links', () => {
     const html = render({ kind: 'spark', url: 'https://spark.example.com/?_token=t' })
     expect(html).toContain('id="db-connection-url" type="password"')
-    expect(html).toContain('id="db-app-token" type="password"')
     expect(html).toContain(t('admin_db.query_service_url'))
-    expect(html).toContain(t('admin_db.spark_app_token'))
 
     expect(html).toContain('id="db-spark-ui-url" type="password"')
     expect(html).toContain(t('admin_db.spark_ui_url'))
@@ -68,7 +64,6 @@ describe('ConnectionStringFields', () => {
 
   it('does not render Spark fields for non-Spark targets', () => {
     const pgHtml = render({ kind: 'postgres', url: 'postgresql://u:p@host/db' })
-    expect(pgHtml).not.toContain('id="db-app-token"')
     expect(pgHtml).not.toContain('id="db-spark-ui-url"')
     expect(pgHtml).not.toContain('id="db-spark-jobs-url"')
     expect(pgHtml).not.toContain('id="db-history-server-url"')
@@ -76,7 +71,6 @@ describe('ConnectionStringFields', () => {
     expect(pgHtml).not.toContain('id="db-master-url"')
 
     const mysqlHtml = render({ kind: 'mysql', url: 'mysql://u:p@host/db' })
-    expect(mysqlHtml).not.toContain('id="db-app-token"')
     expect(mysqlHtml).not.toContain('id="db-spark-ui-url"')
     expect(mysqlHtml).not.toContain('id="db-spark-jobs-url"')
     expect(mysqlHtml).not.toContain('id="db-history-server-url"')
@@ -87,7 +81,6 @@ describe('ConnectionStringFields', () => {
   it('masks every Spark publish link in edit mode and offers a reveal toggle', () => {
     const html = render({ kind: 'spark', editing: true })
     expect(html).toContain('id="db-connection-url" type="password"')
-    expect(html).toContain('id="db-app-token" type="password"')
     expect(html).toContain('id="db-spark-ui-url" type="password"')
     expect(html).toContain('id="db-spark-jobs-url" type="password"')
     expect(html).toContain('id="db-history-server-url" type="password"')
@@ -118,10 +111,9 @@ describe('ConnectionStringFields', () => {
     expect(render({ url: 'postgresql://u:p@host/db' })).not.toContain('disabled')
   })
 
-  it('needs the Spark publish link and app token before it can test', () => {
+  it('needs the Spark publish link before it can test', () => {
     const link = 'https://spark.example.com/?_token=t'
-    expect(render({ kind: 'spark', url: link })).toContain('disabled')
-    expect(render({ kind: 'spark', url: link, appToken: 'a' })).not.toContain('disabled')
+    expect(render({ kind: 'spark', url: link })).not.toContain('disabled')
   })
 
   it('shows a spinner and a busy label while testing', () => {
@@ -160,7 +152,6 @@ describe('ConnectionStringFields', () => {
     setLocale('zh')
     const html = render({ kind: 'spark', url: 'https://spark.example.com/?_token=t' })
     expect(html).toContain('查询服务发布链接')
-    expect(html).toContain('应用令牌')
     expect(html).toContain('Spark UI 发布链接')
     expect(html).toContain('Spark 作业发布链接')
     expect(html).toContain('History Server 发布链接')

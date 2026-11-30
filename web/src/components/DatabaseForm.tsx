@@ -55,7 +55,6 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
   const [provider, setProvider] = useState(providerPrefill(database))
   const [cfDatabaseId, setCfDatabaseId] = useState('')
   const [url, setUrl] = useState('')
-  const [appToken, setAppToken] = useState('')
   const [sparkUiUrl, setSparkUiUrl] = useState('')
   const [sparkJobsUrl, setSparkJobsUrl] = useState('')
   const [historyServerUrl, setHistoryServerUrl] = useState('')
@@ -83,7 +82,6 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
     // Never carry the other engine's input into a submission
     setCfDatabaseId('')
     setUrl('')
-    setAppToken('')
     setSparkUiUrl('')
     setSparkJobsUrl('')
     setHistoryServerUrl('')
@@ -95,11 +93,6 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
 
   function changeUrl(next: string) {
     setUrl(next)
-    invalidateTest()
-  }
-
-  function changeAppToken(next: string) {
-    setAppToken(next)
     invalidateTest()
   }
 
@@ -125,7 +118,7 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
 
   async function testConnection() {
     if (testState === 'testing' || !isConnectionKind(activeKind)) return
-    const signature = connectionSignature({ kind: activeKind, url, appToken })
+    const signature = connectionSignature({ kind: activeKind, url })
     if (!signature) return
     setTestState('testing')
     setTestedSignature(null)
@@ -135,7 +128,6 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
       const res = await adminApi.testConnection({
         connection_url: url.trim(),
         kind: activeKind,
-        ...(activeKind === 'spark' ? { app_token: appToken.trim() } : {}),
       })
       setTestInfo(describeTestResult(res))
       setTestedSignature(signature)
@@ -153,7 +145,6 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
 
   const values = {
     url,
-    appToken,
     sparkUiUrl,
     sparkJobsUrl,
     historyServerUrl,
@@ -263,7 +254,6 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
           <ConnectionStringFields
             kind={activeKind}
             url={url}
-            appToken={appToken}
             sparkUiUrl={sparkUiUrl}
             sparkJobsUrl={sparkJobsUrl}
             historyServerUrl={historyServerUrl}
@@ -274,7 +264,6 @@ export default function DatabaseForm({ mode, database, available, onSaved, onCan
             testError={testError}
             testInfo={testInfo}
             onUrlChange={changeUrl}
-            onAppTokenChange={changeAppToken}
             onSparkUiUrlChange={changeSparkUiUrl}
             onSparkJobsUrlChange={changeSparkJobsUrl}
             onHistoryServerUrlChange={changeHistoryServerUrl}

@@ -490,8 +490,8 @@ export const adminApi = {
   // One live connection to a pasted target; stores nothing. The registration form gates its save
   // button on a passing result for the exact values it is about to submit. `kind` defaults to
   // postgres on the worker, which is what this endpoint served before MySQL existed. Spark sends
-  // its Query Service publish link as `connection_url` plus the app token.
-  testConnection: (body: { connection_url: string; kind?: 'postgres' | 'mysql' | 'spark'; app_token?: string }) =>
+  // its Query Service publish link as `connection_url`.
+  testConnection: (body: { connection_url: string; kind?: 'postgres' | 'mysql' | 'spark' }) =>
     apiFetch<{
       ok: boolean
       kind?: 'postgres' | 'mysql' | 'spark'
@@ -501,7 +501,6 @@ export const adminApi = {
   createDatabase: (body: {
     kind?: DbKind
     connection_url?: string
-    app_token?: string
     ui_url?: string
     livy_url?: string
     history_url?: string
@@ -521,7 +520,6 @@ export const adminApi = {
       cf_database_id?: string
       provider?: string
       connection_url?: string
-      app_token?: string
       ui_url?: string
       livy_url?: string
       history_url?: string
