@@ -90,6 +90,18 @@ describe('security headers', () => {
     expect(csp).toContain("base-uri 'self'")
     expect(csp).toContain("form-action 'self'")
   })
+
+  it('allows the exact R2 account host in the SPA connect-src for browser uploads', async () => {
+    const res = await callWorker(fakeEnv({ CF_ACCOUNT_ID: '0123456789abcdef0123456789abcdef' }), '/query')
+    const csp = res.headers.get('Content-Security-Policy') ?? ''
+    expect(csp).toContain("connect-src 'self' https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com")
+  })
+
+  it('keeps connect-src to self when R2 is unconfigured', async () => {
+    const res = await callWorker(fakeEnv({ CF_ACCOUNT_ID: 'CF_ACCOUNT_ID_PLACEHOLDER' }), '/query')
+    const csp = res.headers.get('Content-Security-Policy') ?? ''
+    expect(csp).toContain("connect-src 'self';")
+  })
 })
 
 describe('request body limit', () => {
