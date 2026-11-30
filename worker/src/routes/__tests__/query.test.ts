@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Env } from '../../types'
-import { bearer, callWorker, fakeD1, fakeEnv, postJson } from './fakes'
+import { bearer, callWorker, callWorkerBatch, fakeD1, fakeEnv, postJson } from './fakes'
 
 const APP_DB = '11111111-1111-4111-8111-111111111111'
 const DB_1 = '22222222-2222-4222-8222-222222222222'
@@ -209,16 +209,16 @@ describe('application database as a query target (ALLOW_APP_DB_AS_TARGET)', () =
   // target-resolution failures.
   async function runStatement(env: Env, sql: string, headers: Record<string, string>) {
     const single = await callWorker(env, '/api/query', postJson({ databaseId: 'db1', sql }, { headers }))
-    const batch = await callWorker(
+    const batch = await callWorkerBatch(
       env,
       '/api/query/batch',
       postJson({ databaseId: 'db1', statements: [sql] }, { headers })
     )
     const singleBody = (await single.json()) as { error?: string }
-    const batchBody = (await batch.json()) as { error?: string; results?: Array<{ error?: string }> }
+    const batchResults = (batch.body.results as Array<{ error?: string }> | undefined) ?? []
     return {
       single: { status: single.status, error: singleBody.error },
-      batch: { status: batch.status, error: batchBody.results?.[0]?.error ?? batchBody.error },
+      batch: { status: batch.status, error: batchResults[0]?.error ?? (batch.body.error as string | undefined) },
     }
   }
 

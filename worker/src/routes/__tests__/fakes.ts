@@ -158,6 +158,90 @@ export async function callWorker(env: Env, path: string, init?: RequestInit): Pr
   return res as unknown as Response
 }
 
+// Reads a streaming response to completion, then re-materialises it as text so tests can read the
+// body again. Reading drives the producer to the end, which is also what registers its waitUntil
+// work (history rows, saved runs, execution cleanup) before we await it here.
+export async function callWorkerStream(env: Env, path: string, init?: RequestInit): Promise<Response> {
+  const { default: worker } = await import('../../index')
+  const pending: Promise<unknown>[] = []
+  const ctx = {
+    waitUntil: (p: Promise<unknown>) => {
+      pending.push(p)
+    },
+    passThroughOnException: () => {},
+    props: {},
+  }
+  const res = (await worker.fetch(
+    new Request(path.startsWith('http') ? path : `http://localhost:8787${path}`, init) as never,
+    env,
+    ctx as never
+  )) as unknown as Response
+  const text = await res.text()
+  await Promise.allSettled(pending)
+  return new Response(text, { status: res.status, statusText: res.statusText, headers: res.headers })
+}
+
+// Parses an application/x-ndjson body into its events, in order.
+export function parseNdjson(text: string): Array<Record<string, unknown>> {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .map((line) => JSON.parse(line) as Record<string, unknown>)
+}
+
+// Reconstructs the old POST /api/query/batch JSON shape from its NDJSON events, so tests written
+// against that shape keep reading `results` / `halted` / `cancelled`. The saved-run fields are only
+// present when the stream really saved a run (started.seq is a number), exactly like before.
+export function batchBody(text: string): {
+  results: Array<Record<string, unknown>>
+  halted?: boolean
+  cancelled?: boolean
+  run_id?: string
+  seq?: number
+  executed_at?: number
+} {
+  const events = parseNdjson(text)
+  const started = events.find((e) => e.type === 'started')
+  const done = events.find((e) => e.type === 'done')
+  const results = events.filter((e) => e.type === 'statement_done').map((e) => e.result as Record<string, unknown>)
+  const body: {
+    results: Array<Record<string, unknown>>
+    halted?: boolean
+    cancelled?: boolean
+    run_id?: string
+    seq?: number
+    executed_at?: number
+  } = { results }
+  if (done) {
+    body.halted = done.halted as boolean
+    body.cancelled = done.cancelled as boolean
+  }
+  if (typeof started?.seq === 'number') {
+    body.run_id = started.run_id as string
+    body.seq = started.seq as number
+    body.executed_at = started.executed_at as number
+  }
+  return body
+}
+
+// Dispatches a batch request and returns `{ status, body }`: a streamed batch is reconstructed to the
+// old JSON shape, a pre-stream JSON error (bad request, missing database, target resolution failure)
+// stays the parsed JSON. Tests that only read one of the two can use callWorkerStream + batchBody.
+export async function callWorkerBatch(
+  env: Env,
+  path: string,
+  init?: RequestInit
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const res = await callWorkerStream(env, path, init)
+  const text = await res.text()
+  const type = res.headers.get('content-type') ?? ''
+  const body = type.includes('application/x-ndjson')
+    ? (batchBody(text) as unknown as Record<string, unknown>)
+    : (JSON.parse(text) as Record<string, unknown>)
+  return { status: res.status, body }
+}
+
 export const postJson = (body: unknown, extra: RequestInit = {}): RequestInit => ({
   method: 'POST',
   ...extra,
