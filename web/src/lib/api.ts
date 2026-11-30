@@ -349,7 +349,6 @@ export type BatchEvent =
   | { type: 'statement_started'; index: number }
   | { type: 'statement_done'; index: number; result: StatementResult }
   | { type: 'done'; halted: boolean; cancelled: boolean }
-  | { type: 'error'; message: string }
 
 // Reads an NDJSON response body into its events, one object per line.
 async function* readNdjson(stream: ReadableStream<Uint8Array>): AsyncGenerator<BatchEvent> {

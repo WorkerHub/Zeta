@@ -77,4 +77,40 @@ describe('ResultsPanel main area', () => {
     const html = render([item('SELECT 1', 'success')], 0)
     expect(html).toContain('<table')
   })
+
+  it('renders a plain SQL error in the red box with the worker message', () => {
+    const failed: StatementResult = { sql: 'SELECT 2', results: [], duration_ms: 0, error: 'no such column' }
+    const html = render([item('SELECT 2', 'error', { result: failed })], 0)
+    expect(html).toContain('bg-danger-50')
+    expect(html).toContain('no such column')
+  })
+
+  it('renders a draining context as an amber warning, not an engine error', () => {
+    const failed: StatementResult = {
+      sql: 'SELECT 1',
+      results: [],
+      duration_ms: 0,
+      error: 'raw',
+      code: 'context_draining',
+      inflight: 3,
+    }
+    const html = render([item('SELECT 1', 'error', { result: failed })], 0)
+    expect(html).toContain('bg-warning-50')
+    expect(html).toContain('text-warning-700')
+    expect(html).not.toContain('bg-danger-50')
+  })
+
+  it('renders a rejected startup key in red and names the key', () => {
+    const failed: StatementResult = {
+      sql: 'SET spark.sql.extensions',
+      results: [],
+      duration_ms: 0,
+      error: 'raw',
+      code: 'startup_key_in_profile',
+      key: 'spark.sql.extensions',
+    }
+    const html = render([item('SET spark.sql.extensions', 'error', { result: failed })], 0)
+    expect(html).toContain('bg-danger-50')
+    expect(html).toContain('startup-level')
+  })
 })

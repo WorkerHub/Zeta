@@ -416,9 +416,6 @@ export default function QueryPage() {
               run: summary({ ...started, cancelled: ev.cancelled }, results),
               results,
             })
-          } else {
-            // The stream reported a whole-run failure (unexpected mid-stream error).
-            throw new Error(ev.message)
           }
         }
         rememberSessionUse(results)
