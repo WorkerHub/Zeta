@@ -4,7 +4,12 @@ import { createSparkUiSessionToken, createWorkerUiSessionToken, verifySparkUiSes
 import { tables } from '../lib/db'
 import { openSecret } from '../lib/secrets'
 import { normalizeSparkAccess } from '../lib/spark-access'
-import { rewriteSparkWorkerLink, SPARK_WORKER_MOUNT, SPARK_WORKER_SESSION_COOKIE } from '../lib/spark-worker-link'
+import {
+  rewriteSparkWorkerLink,
+  rewriteSparkWorkerLinksInJson,
+  SPARK_WORKER_MOUNT,
+  SPARK_WORKER_SESSION_COOKIE,
+} from '../lib/spark-worker-link'
 import { requireAuth } from '../middleware/auth'
 import { isSecure } from '../middleware/security'
 import type { DatabaseRow, Env, Variables } from '../types'
@@ -428,6 +433,7 @@ async function handleSparkUi(c: Context<{ Bindings: Env; Variables: Variables }>
         sanitizedJson = sanitizedJson.replaceAll(parsedTarget.origin, '/spark-ui')
       }
     } catch {}
+    sanitizedJson = rewriteSparkWorkerLinksInJson(sanitizedJson)
     return new Response(sanitizedJson, {
       status: proxyRes.status,
       statusText: proxyRes.statusText,

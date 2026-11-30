@@ -58,3 +58,20 @@ export function rewriteSparkWorkerLink(val: string): string | null {
 
   return `${SPARK_WORKER_MOUNT}${path}${query}${hash}`
 }
+
+/**
+ * Rewrites Spark Worker UI (`spark:8082`) links embedded in the string values of a JSON document.
+ * Spark carries the executor stdout/stderr links in REST JSON (for example the History Server's
+ * `allexecutors` response under each executor's `executorLogs`), not only in HTML, so the JSON
+ * proxy branch has to run the same rewriteSparkWorkerLink treatment. This stays at the raw-text
+ * level — like the JSON origin sanitisation already in place — so non-target fields keep their
+ * exact bytes and JSON is never re-serialised. The boundary lookahead keeps `spark:80820` and
+ * similar host:port spellings intact.
+ */
+export function rewriteSparkWorkerLinksInJson(rawJson: string): string {
+  if (!rawJson || typeof rawJson !== 'string') return rawJson
+  // Spark emits the Worker UI address with no scheme, `http://`, `https://`, or `//`; the URL then
+  // runs to the enclosing JSON string boundary (a quote, backslash, or whitespace).
+  const pattern = /(?:https?:\/\/|\/\/)?spark:8082(?=[/?#"\\\s]|$)(?:[/?#][^"\\\s]*)?/gi
+  return rawJson.replace(pattern, (match) => rewriteSparkWorkerLink(match) ?? match)
+}

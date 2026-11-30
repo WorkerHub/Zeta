@@ -368,6 +368,46 @@ describe('/spark-history proxying with signed cookie', () => {
     expect(JSON.stringify(json)).not.toContain(HISTORY_URL)
   })
 
+  it('rewrites spark:8082 executor log links inside the real allexecutors JSON response', async () => {
+    const e = env()
+    const cookie = await setupSession(e)
+
+    // Spark 3.5.x /api/v1/applications/<appId>/allexecutors: an array of executor summaries whose
+    // executorLogs map carries the stdout/stderr links the frontend turns into <a href> cells.
+    const allexecutors = [
+      {
+        id: '0',
+        hostPort: 'worker-0.internal:8082',
+        isActive: true,
+        totalCores: 2,
+        executorLogs: {
+          stdout: 'http://spark:8082/logPage/?appId=app-20261129-0001&executorId=0&logType=stdout',
+          stderr: 'http://spark:8082/logPage/?appId=app-20261129-0001&executorId=0&logType=stderr',
+        },
+      },
+    ]
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify(allexecutors), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    )
+
+    const res = await callWorker(e, '/spark-history/api/v1/applications/app-20261129-0001/allexecutors', {
+      headers: { Cookie: `spark_history_session=${cookie}` },
+    })
+    expect(res.status).toBe(200)
+    const json = (await res.json()) as typeof allexecutors
+    expect(json[0]!.executorLogs.stdout).toBe(
+      '/spark-worker/logPage/?appId=app-20261129-0001&executorId=0&logType=stdout'
+    )
+    expect(json[0]!.executorLogs.stderr).toBe(
+      '/spark-worker/logPage/?appId=app-20261129-0001&executorId=0&logType=stderr'
+    )
+    expect(JSON.stringify(json)).not.toContain('spark:8082')
+  })
+
   it('returns 502 when upstream History Server is unreachable, without leaking tokens', async () => {
     const e = env()
     const cookie = await setupSession(e)
