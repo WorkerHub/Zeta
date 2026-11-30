@@ -8,6 +8,8 @@ import { sqliteD1 } from './sqlite-d1'
 
 const UI_URL = 'https://spark-ui-4040.publish.example.dev'
 const UI_TOKEN = 'spark-ui-platform-token-secret'
+const MASTER_URL = 'https://master-8081.publish.example.dev'
+const MASTER_TOKEN = 'master-platform-token-secret'
 
 function env(): Env {
   const app = sqliteD1()
@@ -21,7 +23,10 @@ function env(): Env {
   return fakeEnv({ DB: app.db })
 }
 
-async function seedSparkDatabase(e: Env, opts: { id?: string; withUi?: boolean; kind?: string } = {}): Promise<string> {
+async function seedSparkDatabase(
+  e: Env,
+  opts: { id?: string; withUi?: boolean; withMaster?: boolean; kind?: string } = {}
+): Promise<string> {
   const id = opts.id ?? 'sp1'
   const kind = opts.kind ?? 'spark'
   const payload: Record<string, unknown> = {
@@ -32,6 +37,10 @@ async function seedSparkDatabase(e: Env, opts: { id?: string; withUi?: boolean; 
   if (opts.withUi !== false) {
     payload.ui_url = UI_URL
     payload.ui_platform_token = UI_TOKEN
+  }
+  if (opts.withMaster === true) {
+    payload.master_url = MASTER_URL
+    payload.master_platform_token = MASTER_TOKEN
   }
   const sealed = await sealSecret(e, JSON.stringify(payload))
   await e.DB.prepare(
@@ -129,6 +138,7 @@ describe('/spark-ui access control', () => {
     const setCookie = res.headers.get('Set-Cookie') ?? ''
     expect(setCookie).toContain('spark_ui_session=')
     expect(setCookie).toContain('spark_worker_session=')
+    expect(setCookie).toContain('spark_master_session=')
     expect(setCookie).toContain('HttpOnly')
     expect(setCookie).toContain('Path=/spark-ui')
     expect(setCookie).toContain('SameSite=Lax')
@@ -249,6 +259,7 @@ describe('POST /api/spark-ui/session', () => {
 
     const setCookie = res.headers.get('Set-Cookie') ?? ''
     expect(setCookie).toContain('spark_ui_session=')
+    expect(setCookie).toContain('spark_master_session=')
     expect(setCookie).toContain('HttpOnly')
     expect(setCookie).toContain('Path=/spark-ui')
     expect(setCookie).toContain('Max-Age=86400')
@@ -321,6 +332,37 @@ describe('POST /api/spark-ui/session', () => {
     const [calledUrl, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(calledUrl).toBe(`${UI_URL}/jobs/`)
     expect((init.headers as Headers).get('Authorization')).toBe(`Bearer ${UI_TOKEN}`)
+  })
+
+  it('mints a spark_master_session cookie that authenticates a later /spark-master visit', async () => {
+    const e = env()
+    await seedSparkDatabase(e, { id: 'sp1', withMaster: true })
+    await grantPermission(e, 'u1', 'sp1', 'read')
+
+    const headers = await bearer(e, 'u1', 'member')
+    const sessionRes = await callWorker(e, '/api/spark-ui/session', postJson({ db: 'sp1' }, { headers }))
+    expect(sessionRes.status).toBe(204)
+    const cookieHeader = sessionRes.headers.get('Set-Cookie') ?? ''
+    const match = cookieHeader.match(/spark_master_session=([^;]+)/)
+    expect(match).not.toBeNull()
+    const masterCookie = match![1]!
+
+    fetchMock.mockResolvedValueOnce(
+      new Response('<html>Master via Spark UI</html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      })
+    )
+
+    const masterRes = await callWorker(e, '/spark-master/', {
+      headers: { Cookie: `spark_master_session=${masterCookie}` },
+    })
+    expect(masterRes.status).toBe(200)
+    expect(await masterRes.text()).toBe('<html>Master via Spark UI</html>')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [calledUrl, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(calledUrl).toBe(`${MASTER_URL}/`)
+    expect((init.headers as Headers).get('Authorization')).toBe(`Bearer ${MASTER_TOKEN}`)
   })
 })
 
