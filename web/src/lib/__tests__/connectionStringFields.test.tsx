@@ -68,6 +68,9 @@ describe('ConnectionStringFields', () => {
     expect(html).toContain('id="db-history-platform-token" type="password"')
     expect(html).toContain(t('admin_db.history_url'))
     expect(html).toContain(t('admin_db.history_platform_token'))
+    // Worker UI publish link
+    expect(html).toContain('id="db-worker-url" type="password"')
+    expect(html).toContain(t('admin_db.worker_url'))
     // No SQL connection-string copy leaks into the Spark form
     expect(html).not.toContain(t('admin_db.connection_url_hint'))
     expect(html).not.toContain('type="password" data-reveal')
@@ -79,12 +82,14 @@ describe('ConnectionStringFields', () => {
     expect(pgHtml).not.toContain('id="db-spark-ui-platform-token"')
     expect(pgHtml).not.toContain('id="db-history-url"')
     expect(pgHtml).not.toContain('id="db-history-platform-token"')
+    expect(pgHtml).not.toContain('id="db-worker-url"')
 
     const mysqlHtml = render({ kind: 'mysql', url: 'mysql://u:p@host/db' })
     expect(mysqlHtml).not.toContain('id="db-spark-ui-url"')
     expect(mysqlHtml).not.toContain('id="db-spark-ui-platform-token"')
     expect(mysqlHtml).not.toContain('id="db-history-url"')
     expect(mysqlHtml).not.toContain('id="db-history-platform-token"')
+    expect(mysqlHtml).not.toContain('id="db-worker-url"')
   })
 
   it('masks the Spark UI publish address in edit mode and offers a reveal toggle', () => {
@@ -93,6 +98,14 @@ describe('ConnectionStringFields', () => {
     expect(html).toContain('id="db-spark-ui-platform-token" type="password"')
     expect(html).toContain('id="db-history-url" type="password"')
     expect(html).toContain('id="db-history-platform-token" type="password"')
+    expect(html).toContain('id="db-worker-url" type="password"')
+  })
+
+  it('masks the Worker UI publish link because it carries the token', () => {
+    const html = render({ kind: 'spark', workerUrl: 'https://worker-ui.example.com/?_token=secret' })
+    expect(html).toContain('id="db-worker-url" type="password"')
+    expect(html).toContain(t('admin_db.show_connection_url'))
+    expect(html).toContain(t('admin_db.worker_url'))
   })
 
   it('shows pair validation alert only when exactly one History Server field is filled', () => {

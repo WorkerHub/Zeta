@@ -31,6 +31,8 @@ export interface ConnectionValues {
   historyUrl?: string
   /** Spark only: optional History Server platform token. */
   historyPlatformToken?: string
+  /** Spark only: optional Worker UI publish link (the full `?_token=` link; the worker splits it). */
+  workerUrl?: string
 }
 
 /**
@@ -61,6 +63,11 @@ export function sparkLivyTouched(values: ConnectionValues): boolean {
 /** Whether the admin typed any History Server field. */
 export function sparkHistoryTouched(values: ConnectionValues): boolean {
   return [values.historyUrl, values.historyPlatformToken].some((v) => (v?.trim() ?? '') !== '')
+}
+
+/** Whether the admin typed the Worker UI publish link. */
+export function workerUrlTouched(values: ConnectionValues): boolean {
+  return (values.workerUrl?.trim() ?? '') !== ''
 }
 
 /**
@@ -141,21 +148,24 @@ export interface ConnectionPatch {
   livy_platform_token?: string
   history_url?: string
   history_platform_token?: string
+  worker_url?: string
 }
 
 /**
  * The connection part of an edit's PATCH body, or null when every field was left blank (the stored
- * registration stays as it is). Spark's three connection values travel as one group, and its two
- * optional UI values travel as another group; a partial fill in either group yields null — the form's
- * gate already refuses to save that.
+ * registration stays as it is). Spark's three connection values travel as one group, each optional
+ * UI endpoint (Spark UI, Livy, History Server) travels as its own URL/token pair, and the Worker UI
+ * travels as a single publish link; a partial fill yields null — the form's gate already refuses to
+ * save that.
  */
 export function connectionPatch(kind: ConnectionKind, values: ConnectionValues): ConnectionPatch | null {
   const touched = connectionTouched(values)
   const uiTouched = kind === 'spark' && sparkUiTouched(values)
   const livyTouched = kind === 'spark' && sparkLivyTouched(values)
   const historyTouched = kind === 'spark' && sparkHistoryTouched(values)
+  const workerTouched = kind === 'spark' && workerUrlTouched(values)
 
-  if (!touched && !uiTouched && !livyTouched && !historyTouched) return null
+  if (!touched && !uiTouched && !livyTouched && !historyTouched && !workerTouched) return null
   if (touched && connectionSignature({ kind, ...values }) === null) return null
   if (uiTouched && !sparkUiPairValid(values.uiUrl, values.uiPlatformToken)) return null
   if (livyTouched && !sparkLivyPairValid(values.livyUrl, values.livyPlatformToken)) return null
@@ -184,6 +194,10 @@ export function connectionPatch(kind: ConnectionKind, values: ConnectionValues):
   if (historyTouched && values.historyUrl && values.historyPlatformToken) {
     result.history_url = values.historyUrl.trim()
     result.history_platform_token = values.historyPlatformToken.trim()
+  }
+
+  if (workerTouched && values.workerUrl) {
+    result.worker_url = values.workerUrl.trim()
   }
 
   return result
