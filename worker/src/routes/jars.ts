@@ -17,9 +17,16 @@ import { r2Configured } from '../lib/r2-presign'
 import { requireAuth } from '../middleware/auth'
 import type { Env, SparkJarUploadRow, Variables } from '../types'
 
-// ── Spark 作业 jar 本地上传（#58） ─────────────────────────────────────────────────────────────
+// ── Spark 作业 jar 本地上传（#58 + 最近上传列表补漏） ─────────────────────────────────────────
 // 挂 /api/jars，账号级（不绑定具体 Spark 数据库）。浏览器直传 R2（预签名 PUT，不经 Worker 中转），
-// 登记后提交时现签短效下载链接，由 #59 前端按其冻结契约调用。所有读写按 user_id 过滤，他人不可见。
+// 登记后提交时现签短效下载链接。所有读写按 user_id 过滤，他人不可见。
+//
+// 冻结契约（#59 前端唯一依据）：
+//   POST /api/jars/uploads           签发预签名 PUT URL；返回 { reused, upload_url?, key, record? }
+//   POST /api/jars/uploads/complete  对象上传完成后登记（201）；返回 { id, filename, size_bytes, sha256, expires_at }
+//   POST /api/jars/uploads/:id/sign  现签短效下载 URL；返回 { download_url, expires_at }
+//   GET  /api/jars/uploads           最近上传列表：只含本人 expires_at > now() 的记录，按 created_at DESC；
+//                                    返回 { results: [{ id, filename, size_bytes, expires_at, created_at }] }
 
 const jars = new Hono<{ Bindings: Env; Variables: Variables }>()
 jars.use('*', requireAuth)
@@ -39,6 +46,18 @@ const OVER_LIMIT_ERROR = '文件超过 100MB 上限，请改走 Cbox 或白名�
 function r2Unconfigured(c: Ctx) {
   return c.json({ error: 'jar upload is not configured' }, 503)
 }
+
+jars.get('/uploads', async (c) => {
+  const T = tables(c.env)
+  const rows = await c.env.DB.prepare(
+    `SELECT id, filename, size_bytes, expires_at, created_at FROM ${T.spark_jar_uploads}
+     WHERE user_id = ?1 AND expires_at > ?2
+     ORDER BY created_at DESC`
+  )
+    .bind(c.get('userId'), now())
+    .all<{ id: string; filename: string; size_bytes: number; expires_at: number; created_at: number }>()
+  return c.json({ results: rows.results })
+})
 
 jars.post('/uploads', async (c) => {
   if (!r2Configured(c.env)) return r2Unconfigured(c)
