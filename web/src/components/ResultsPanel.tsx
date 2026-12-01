@@ -173,6 +173,17 @@ export default function ResultsPanel({
         <div className="flex-1 overflow-auto min-w-0">
           {activeRunning && (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-ink-100 px-4 py-2 text-caption text-ink-500">
+              <button
+                type="button"
+                onClick={() => setSqlDialog(activeRunning.sql)}
+                className="btn-ghost btn-sm gap-1.5"
+              >
+                <Eye size={12} aria-hidden="true" />
+                {t('results.view_sql')}
+              </button>
+              <span className="text-ink-300" aria-hidden="true">
+                ·
+              </span>
               <Loader2 size={12} className="animate-spin shrink-0 text-ink-500" />
               <span className="tnum">{mmss(now - activeRunning.startedAt)}</span>
               <span className="text-ink-300" aria-hidden="true">
@@ -239,10 +250,7 @@ export default function ResultsPanel({
               <ResultTable rows={activeResult.results} />
             </div>
           ) : activeRunning ? (
-            <div className="p-3 flex flex-col gap-3">
-              <pre className="whitespace-pre-wrap break-words rounded-lg bg-ink-50 p-3 font-mono text-caption text-ink-700">
-                {activeRunning.sql}
-              </pre>
+            <div className="p-3">
               <RunningPlaceholder />
             </div>
           ) : null}
