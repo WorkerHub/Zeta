@@ -2,7 +2,7 @@ import { AlertCircle } from 'lucide-react'
 import type { StatementItem } from '../lib/runs'
 import type { NotebookRunSummary, StatementResult } from '../types'
 import ResultsPanel from './ResultsPanel'
-import RunHistoryBar from './RunHistoryBar'
+import RunHistoryBar, { type RunInFlight } from './RunHistoryBar'
 
 interface Props {
   running: boolean
@@ -14,6 +14,7 @@ interface Props {
   activeIndex: number | null
   onSelectIndex: (index: number) => void
   runList: NotebookRunSummary[]
+  pendingRun: RunInFlight | null
   hasMore: boolean
   listLoading: boolean
   listError: boolean
@@ -25,10 +26,9 @@ interface Props {
 
 // The results half of the query page: the run history strip and the per-statement panel below it.
 //
-// A run in flight owns the content area: the strip steps aside and the previous run is not kept
-// underneath (no mask, no half-transparent leftover). The strip returns once the run finishes; a
-// transient run that the server did not save hides the strip so a stale saved tab cannot sit above
-// results that belong to another round.
+// A run in flight owns the content area, but the strip stays up: it keeps the saved-run tabs and
+// adds the current round as a spinner tab ahead of them. A transient run that the server did not
+// save hides the strip so a stale saved tab cannot sit above results that belong to another round.
 export default function QueryResults({
   running,
   cancelling,
@@ -43,6 +43,7 @@ export default function QueryResults({
   listLoading,
   listError,
   onSelectRun,
+  pendingRun,
   onLoadMore,
   onDeleteRun,
   onCancelRun,
@@ -50,7 +51,8 @@ export default function QueryResults({
   // A transient run whose every statement succeeded hides the strip (its results are the current
   // round's, not a saved tab's); a transient failure keeps it so the reader can still navigate.
   const unsavedSuccess = transient?.every((result) => !result.error) ?? false
-  const showHistory = !running && selectedRun != null && !unsavedSuccess
+  const inFlight = running ? pendingRun : null
+  const showHistory = !unsavedSuccess && (selectedRun != null || running)
 
   return (
     <>
@@ -58,6 +60,7 @@ export default function QueryResults({
         <RunHistoryBar
           runs={runList}
           selected={selectedRun}
+          inFlight={inFlight}
           hasMore={hasMore}
           loading={listLoading}
           loadError={listError}
