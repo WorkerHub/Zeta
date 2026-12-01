@@ -20,7 +20,7 @@ interface Props {
 
 // The query page's one execution button, shared by the editor toolbar and the mobile bar. It starts
 // the run; while that run is in flight it is the cancel button — spinning, still clickable, and
-// saying 取消执行 on hover (「正在取消…」 once the signal is on its way). The request itself is never
+// reading 取消执行 (「正在取消…」 once the signal is on its way). The request itself is never
 // aborted: it returns on its own, carrying `cancelled` (see pages/Query.tsx and lib/runs.ts).
 export default function RunActionButton({
   label,
@@ -45,7 +45,7 @@ export default function RunActionButton({
       className={className}
     >
       <Icon size={iconSize} className={running ? 'animate-spin' : undefined} aria-hidden="true" />
-      {running && cancelling ? t('query.cancelling') : label}
+      {running ? (cancelling ? t('query.cancelling') : t('query.cancel_run')) : label}
     </button>
   )
 }

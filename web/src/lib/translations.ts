@@ -674,7 +674,7 @@ export const translations: Record<Locale, Record<string, string>> = {
     // Query page
     'query.sql_editor': 'SQL 编辑器',
     'query.run': '运行',
-    'query.run_selection': '运行选中',
+    'query.run_selection': '执行选中',
     'query.run_all': '运行全部',
     'query.shortcut': '⌘+Enter 运行',
     'query.running': '查询运行中…',

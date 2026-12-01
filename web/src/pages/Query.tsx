@@ -1020,7 +1020,6 @@ export default function QueryPage() {
             )}
             <QueryResults
               running={running}
-              cancelling={cancelling}
               runError={runError}
               transient={transient}
               statements={statementItems}
@@ -1035,7 +1034,6 @@ export default function QueryPage() {
               onSelectRun={runs.selectRun}
               onLoadMore={runs.loadMore}
               onDeleteRun={(runId) => reportRunAction(runs.deleteRun(runId))}
-              onCancelRun={cancelActiveRun}
             />
           </div>
         </div>

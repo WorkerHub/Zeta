@@ -34,7 +34,6 @@ function render(props: Partial<Parameters<typeof QueryResults>[0]> = {}) {
   return renderToStaticMarkup(
     <QueryResults
       running={false}
-      cancelling={false}
       runError=""
       transient={null}
       statements={[successItem]}
@@ -49,7 +48,6 @@ function render(props: Partial<Parameters<typeof QueryResults>[0]> = {}) {
       onSelectRun={noop}
       onLoadMore={noop}
       onDeleteRun={noop}
-      onCancelRun={noop}
       {...props}
     />
   )

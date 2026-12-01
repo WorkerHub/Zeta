@@ -10,8 +10,6 @@ interface Props {
   statements: StatementItem[]
   activeIndex: number | null
   onSelectIndex: (index: number) => void
-  cancelling?: boolean
-  onCancel?: () => void
 }
 
 // Elapsed time as mm:ss, from the running statement's start.
@@ -34,13 +32,10 @@ interface RowProps {
   index: number
   active: boolean
   now: number
-  cancelling: boolean
   onSelect: (index: number) => void
-  onCancel?: () => void
 }
 
-function StatementRow({ item, index, active, now, cancelling, onSelect, onCancel }: RowProps) {
-  const { t } = useLocale()
+function StatementRow({ item, index, active, now, onSelect }: RowProps) {
   const clickable = item.phase === 'success' || item.phase === 'error'
   const body = (
     <div
@@ -60,16 +55,6 @@ function StatementRow({ item, index, active, now, cancelling, onSelect, onCancel
         {metaOf(item) && <span className="text-micro tnum text-ink-500">{metaOf(item)}</span>}
       </div>
       <div className="text-micro font-mono truncate text-ink-400">{stripLeadingCommentsForDisplay(item.sql)}</div>
-      {item.phase === 'running' && (
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={cancelling}
-          className="mt-1 rounded px-1.5 py-0.5 text-caption text-danger-600 hover:bg-danger-50 disabled:opacity-40 disabled:cursor-not-allowed"
-        >
-          {t('common.cancel')}
-        </button>
-      )}
     </div>
   )
 
@@ -81,7 +66,7 @@ function StatementRow({ item, index, active, now, cancelling, onSelect, onCancel
   )
 }
 
-export default function ResultsPanel({ statements, activeIndex, onSelectIndex, cancelling = false, onCancel }: Props) {
+export default function ResultsPanel({ statements, activeIndex, onSelectIndex }: Props) {
   const { t } = useLocale()
   // Re-render once a second while a statement runs, so its mm:ss timer keeps ticking.
   const [now, setNow] = useState(() => Date.now())
@@ -108,9 +93,7 @@ export default function ResultsPanel({ statements, activeIndex, onSelectIndex, c
             index={i}
             active={i === activeIndex}
             now={now}
-            cancelling={cancelling}
             onSelect={onSelectIndex}
-            onCancel={onCancel}
           />
         ))}
       </div>
