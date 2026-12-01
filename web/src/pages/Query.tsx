@@ -278,7 +278,10 @@ export default function QueryPage() {
     const controller = new AbortController()
     executions.current.set(nbId, { id: executionId, controller })
     startRun(nbId, db.name, statements)
-    setActiveResultIdx(null)
+    // Select the first statement right away so its running details show while it executes. The
+    // auto-select below keeps this selection because it only fills a previously empty index, so
+    // later statements never steal the selection.
+    setActiveResultIdx(0)
 
     // A saved run (one the server names and numbers) goes into the notebook's run list
     const summary = (

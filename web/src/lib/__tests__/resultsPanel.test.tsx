@@ -73,10 +73,11 @@ describe('ResultsPanel statement list', () => {
 })
 
 describe('ResultsPanel running entry', () => {
-  it('shows a spinner and a mm:ss timer, with no per-entry cancel button', () => {
+  it('shows a spinner and is clickable, with no per-entry timer or cancel button', () => {
     const html = render([item('SELECT 1', 'running', { startedAt: 0 })], null)
     expect(html).toContain('animate-spin')
-    expect(html).toMatch(/\d+:\d{2}/)
+    expect(html).toContain('<button')
+    expect(html).not.toMatch(/\d+:\d{2}/)
     expect(html).not.toContain('Cancel')
   })
 })
@@ -89,6 +90,17 @@ describe('ResultsPanel main area', () => {
 
   it('shows the selected result table only', () => {
     const html = render([item('SELECT 1', 'success')], 0)
+    expect(html).toContain('<table')
+  })
+
+  it('shows the running details and a blurred placeholder for a selected running statement', () => {
+    const startedAt = 1_760_000_000_000
+    const html = render([item('SELECT 1\nFROM t', 'running', { startedAt })], 0)
+    expect(html).toMatch(/\d+:\d{2}/)
+    expect(html).toContain(formatDateTime(startedAt))
+    expect(html).toContain('SELECT 1')
+    expect(html).toContain('FROM t')
+    expect(html).toContain('blur-sm')
     expect(html).toContain('<table')
   })
 
