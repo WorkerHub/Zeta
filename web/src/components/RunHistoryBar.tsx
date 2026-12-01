@@ -121,6 +121,9 @@ export default function RunHistoryBar({
 
   // Left = newer, right = older, as on screen
   function onTabKeyDown(e: KeyboardEvent<HTMLButtonElement>, index: number) {
+    // The current round owns the panel while it runs, so saved tabs are context only then — the
+    // same guard as their click handler, and it also covers Delete / Backspace below.
+    if (inFlight) return
     let next: number
     switch (e.key) {
       case 'ArrowLeft':
