@@ -82,6 +82,27 @@ describe('ResultsPanel running entry', () => {
   })
 })
 
+describe('ResultsPanel sidebar layout', () => {
+  it('keeps the sidebar at a fixed width so two-digit entries do not widen it', () => {
+    const single = render([item('SELECT 1', 'success')], 0)
+    const many = render(
+      Array.from({ length: 10 }, (_, i) => item(`SELECT ${i + 1}`, 'success')),
+      9
+    )
+    expect(single).toContain('w-16')
+    expect(many).toContain('w-16')
+    expect(single).not.toContain('w-max')
+    expect(many).not.toContain('w-max')
+  })
+
+  it('reserves the same left border on every entry so selection only recolors it', () => {
+    const html = render([item('SELECT 1', 'success'), item('SELECT 2', 'success')], 0)
+    expect(html).toContain('border-l-2')
+    expect(html).toContain('border-l-brand-600')
+    expect(html).toContain('border-l-transparent')
+  })
+})
+
 describe('ResultsPanel main area', () => {
   it('stays empty when nothing is selected', () => {
     const html = render([item('SELECT 1', 'success')], null)
@@ -102,6 +123,8 @@ describe('ResultsPanel main area', () => {
     expect(html).toContain('FROM t')
     expect(html).toContain('blur-sm')
     expect(html).toContain('<table')
+    // The running result area must not inline the SQL; SQL is only reachable via the View SQL dialog.
+    expect(html).not.toContain('<pre')
   })
 
   it('offers a View SQL button and the statement duration above the table', () => {

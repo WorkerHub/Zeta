@@ -45,8 +45,8 @@ function StatementRow({ item, index, active, onSelect }: RowProps) {
   const body = (
     <div
       title={title}
-      className={`w-full text-left px-2.5 py-2 border-b border-ink-100 transition-colors duration-(--duration-fast) ease-(--ease-standard) ${
-        active ? 'bg-brand-50 border-l-2 border-l-brand-600' : clickable ? 'hover:bg-ink-50' : ''
+      className={`w-full text-left px-2.5 py-2 border-b border-ink-100 border-l-2 transition-colors duration-(--duration-fast) ease-(--ease-standard) ${
+        active ? 'bg-brand-50 border-l-brand-600' : `border-l-transparent${clickable ? ' hover:bg-ink-50' : ''}`
       }`}
     >
       <div className="flex items-center gap-1">
@@ -156,7 +156,7 @@ export default function ResultsPanel({
     <>
       <div className="relative flex h-full overflow-hidden">
         {/* Per-statement sidebar: every submitted statement, in order */}
-        <div className="w-max shrink-0 border-r border-ink-200 flex flex-col overflow-y-auto">
+        <div className="w-16 shrink-0 border-r border-ink-200 flex flex-col overflow-y-auto">
           {statements.map((item, i) => (
             <StatementRow
               // biome-ignore lint/suspicious/noArrayIndexKey: one entry per submitted statement; its position is its identity

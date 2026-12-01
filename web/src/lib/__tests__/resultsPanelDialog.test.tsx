@@ -59,4 +59,25 @@ describe('ResultsPanel View SQL dialog title', () => {
     expect(dialog.textContent).toContain('5 changes')
     expect(dialog.textContent).toContain('MySQL')
   })
+
+  it('shows a running statement SQL in the dialog without a row or change count', async () => {
+    const user = userEvent.setup()
+    const running: StatementItem = {
+      sql: 'SELECT 1\nFROM t',
+      phase: 'running',
+      startedAt: 1_760_000_000_000,
+      result: null,
+    }
+    render(
+      <ResultsPanel statements={[running]} activeIndex={0} onSelectIndex={() => {}} selectedRun={null} kind="spark" />
+    )
+    await user.click(screen.getByRole('button', { name: 'View SQL' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.textContent).toContain('SELECT 1')
+    expect(dialog.textContent).toContain('FROM t')
+    expect(dialog.textContent).toContain('SQL')
+    expect(dialog.textContent).toContain('SparkSQL')
+    expect(dialog.textContent).not.toContain('row')
+    expect(dialog.textContent).not.toContain('change')
+  })
 })
