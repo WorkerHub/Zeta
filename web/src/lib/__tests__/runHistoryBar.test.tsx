@@ -183,19 +183,22 @@ describe('RunHistoryBar keeps its tab semantics', () => {
 })
 
 describe('RunHistoryBar run in flight', () => {
-  it('shows the current round as a highlighted spinner tab ahead of the saved runs', () => {
-    const html = render({ inFlight: { databaseName: 'analytics', seq: null } })
+  it('shows the current round as a highlighted numbered tab ahead of the saved runs, with no spinner', () => {
+    const html = render({ inFlight: { databaseName: 'analytics', seq: 5 } })
     expect(html).toContain(`id="run-tab-in-flight"`)
     expect(html).toContain('aria-selected="true"')
+    expect(html).toContain('#5')
     expect(html).toContain(t('runs.running'))
+    expect(html).not.toContain('animate-spin')
     // The previous saved run stops being highlighted while the current round owns the panel.
     expect(wrappers(html).filter((w) => w.includes('run-tab-accent'))).toHaveLength(1)
     expect(html.match(/aria-selected="false"/g)).toHaveLength(3)
   })
 
-  it('shows the run number once the server names it', () => {
+  it('shows the run number as soon as the run starts', () => {
     const html = render({ inFlight: { databaseName: 'analytics', seq: 5 } })
     expect(html).toContain('#5')
     expect(html).toContain('aria-selected="true"')
+    expect(html).not.toContain('animate-spin')
   })
 })

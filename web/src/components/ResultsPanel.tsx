@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
-import { AlertCircle, AlertTriangle, CheckCircle2, CircleSlash, Loader2, X } from 'lucide-react'
+import { AlertCircle, AlertTriangle, CheckCircle2, CircleSlash, Eye, Loader2, X } from 'lucide-react'
 import type { StatementItem } from '../lib/runs'
+import type { NotebookRunSummary } from '../types'
 import ResultTable from './ResultTable'
+import Dialog from './Dialog'
 import { useLocale } from '../hooks/useLocale'
 import { errorCodeText, sparkErrorKind } from '../lib/error-copy'
 import { stripLeadingCommentsForDisplay } from '../lib/sql'
@@ -10,21 +12,16 @@ interface Props {
   statements: StatementItem[]
   activeIndex: number | null
   onSelectIndex: (index: number) => void
+  selectedRun?: NotebookRunSummary | null
 }
+
+// How much of a statement's SQL a sidebar entry's tooltip shows at most
+const SIDEBAR_TOOLTIP_SQL_LENGTH = 200
 
 // Elapsed time as mm:ss, from the running statement's start.
 const mmss = (ms: number) => {
   const total = Math.max(0, Math.floor(ms / 1000))
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
-}
-
-// The sidebar's per-statement data line: the row count (or change count) and the duration.
-const metaOf = (item: StatementItem) => {
-  const r = item.result
-  if (!r) return null
-  if (r.error || r.cancelled) return `${r.duration_ms}ms`
-  const rows = r.results.length > 0 ? `${r.results.length}r` : r.changes !== undefined ? `${r.changes}c` : '0r'
-  return `${rows} · ${r.duration_ms}ms`
 }
 
 interface RowProps {
@@ -37,8 +34,12 @@ interface RowProps {
 
 function StatementRow({ item, index, active, now, onSelect }: RowProps) {
   const clickable = item.phase === 'success' || item.phase === 'error'
+  const sql = stripLeadingCommentsForDisplay(item.sql)
+  const title =
+    sql.length > SIDEBAR_TOOLTIP_SQL_LENGTH ? `${sql.slice(0, SIDEBAR_TOOLTIP_SQL_LENGTH)}…` : sql || undefined
   const body = (
     <div
+      title={title}
       className={`w-full text-left px-2.5 py-2 border-b border-ink-100 transition-colors duration-(--duration-fast) ease-(--ease-standard) ${
         active ? 'bg-brand-50 border-l-2 border-l-brand-600' : clickable ? 'hover:bg-ink-50' : ''
       }`}
@@ -52,9 +53,7 @@ function StatementRow({ item, index, active, now, onSelect }: RowProps) {
         {item.phase === 'running' && item.startedAt != null && (
           <span className="text-micro tnum text-ink-500">{mmss(now - item.startedAt)}</span>
         )}
-        {metaOf(item) && <span className="text-micro tnum text-ink-500">{metaOf(item)}</span>}
       </div>
-      <div className="text-micro font-mono truncate text-ink-400">{stripLeadingCommentsForDisplay(item.sql)}</div>
     </div>
   )
 
@@ -66,10 +65,12 @@ function StatementRow({ item, index, active, now, onSelect }: RowProps) {
   )
 }
 
-export default function ResultsPanel({ statements, activeIndex, onSelectIndex }: Props) {
+export default function ResultsPanel({ statements, activeIndex, onSelectIndex, selectedRun = null }: Props) {
   const { t } = useLocale()
   // Re-render once a second while a statement runs, so its mm:ss timer keeps ticking.
   const [now, setNow] = useState(() => Date.now())
+  // The SQL shown in the "View SQL" dialog; null means the dialog is closed.
+  const [sqlDialog, setSqlDialog] = useState<string | null>(null)
   const hasRunning = statements.some((s) => s.phase === 'running')
   useEffect(() => {
     if (!hasRunning) return
@@ -78,51 +79,94 @@ export default function ResultsPanel({ statements, activeIndex, onSelectIndex }:
   }, [hasRunning])
 
   const active = activeIndex != null ? statements[activeIndex] : null
+  const activeResult = active?.result ?? null
   const activeError = active?.result?.error ? (errorCodeText(t, active.result) ?? active.result.error) : ''
   const activeIsContext = active?.result?.code ? sparkErrorKind(active.result.code) === 'context' : false
+  // A live statement knows when it started; a saved run only knows the batch's start time.
+  const runTime =
+    active?.startedAt != null
+      ? new Date(active.startedAt).toLocaleString()
+      : selectedRun?.executed_at != null
+        ? new Date(selectedRun.executed_at).toLocaleString()
+        : null
 
   return (
-    <div className="relative flex h-full overflow-hidden">
-      {/* Per-statement sidebar: every submitted statement, in order */}
-      <div className="w-[150px] shrink-0 border-r border-ink-200 flex flex-col overflow-y-auto">
-        {statements.map((item, i) => (
-          <StatementRow
-            // biome-ignore lint/suspicious/noArrayIndexKey: one entry per submitted statement; its position is its identity
-            key={i}
-            item={item}
-            index={i}
-            active={i === activeIndex}
-            now={now}
-            onSelect={onSelectIndex}
-          />
-        ))}
-      </div>
+    <>
+      <div className="relative flex h-full overflow-hidden">
+        {/* Per-statement sidebar: every submitted statement, in order */}
+        <div className="w-[150px] shrink-0 border-r border-ink-200 flex flex-col overflow-y-auto">
+          {statements.map((item, i) => (
+            <StatementRow
+              // biome-ignore lint/suspicious/noArrayIndexKey: one entry per submitted statement; its position is its identity
+              key={i}
+              item={item}
+              index={i}
+              active={i === activeIndex}
+              now={now}
+              onSelect={onSelectIndex}
+            />
+          ))}
+        </div>
 
-      {/* Main area: only the selected statement's result or error, nothing else */}
-      <div className="flex-1 overflow-auto min-w-0">
-        {active?.result?.error ? (
-          <div
-            className={`flex items-start gap-3 p-4 rounded-lg m-3 ${
-              activeIsContext ? 'bg-warning-50 border border-warning-200' : 'bg-danger-50 border border-danger-200'
-            }`}
-          >
-            {activeIsContext ? (
-              <AlertTriangle size={16} className="text-warning-600 shrink-0 mt-0.5" />
-            ) : (
-              <AlertCircle size={16} className="text-danger-600 shrink-0 mt-0.5" />
-            )}
-            <pre
-              className={`text-caption whitespace-pre-wrap font-mono ${activeIsContext ? 'text-warning-700' : 'text-danger-600'}`}
+        {/* Main area: the selected statement's result (or error), with its own info line above */}
+        <div className="flex-1 overflow-auto min-w-0">
+          {activeResult && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-ink-100 px-4 py-2 text-caption text-ink-500">
+              <button type="button" onClick={() => setSqlDialog(activeResult.sql)} className="btn-ghost btn-sm gap-1.5">
+                <Eye size={12} aria-hidden="true" />
+                {t('results.view_sql')}
+              </button>
+              <span className="text-ink-300" aria-hidden="true">
+                ·
+              </span>
+              <span className="tnum">{activeResult.duration_ms}ms</span>
+              {runTime && (
+                <>
+                  <span className="text-ink-300" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="tnum">{runTime}</span>
+                </>
+              )}
+            </div>
+          )}
+          {activeResult?.error ? (
+            <div
+              className={`flex items-start gap-3 p-4 rounded-lg m-3 ${
+                activeIsContext ? 'bg-warning-50 border border-warning-200' : 'bg-danger-50 border border-danger-200'
+              }`}
             >
-              {activeError}
-            </pre>
-          </div>
-        ) : active?.result ? (
-          <div className="p-3">
-            <ResultTable rows={active.result.results} />
-          </div>
-        ) : null}
+              {activeIsContext ? (
+                <AlertTriangle size={16} className="text-warning-600 shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle size={16} className="text-danger-600 shrink-0 mt-0.5" />
+              )}
+              <pre
+                className={`text-caption whitespace-pre-wrap font-mono ${activeIsContext ? 'text-warning-700' : 'text-danger-600'}`}
+              >
+                {activeError}
+              </pre>
+            </div>
+          ) : activeResult ? (
+            <div className="p-3">
+              <ResultTable rows={activeResult.results} />
+            </div>
+          ) : null}
+        </div>
       </div>
-    </div>
+      <Dialog
+        open={sqlDialog !== null}
+        onOpenChange={(open) => {
+          if (!open) setSqlDialog(null)
+        }}
+        title={t('results.sql')}
+      >
+        <div className="px-5 py-4">
+          <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-ink-50 p-3 font-mono text-caption text-ink-700">
+            {sqlDialog ?? ''}
+          </pre>
+        </div>
+      </Dialog>
+    </>
   )
 }
