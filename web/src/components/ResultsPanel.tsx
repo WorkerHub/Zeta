@@ -1,18 +1,24 @@
 import { useEffect, useState } from 'react'
 import { AlertCircle, AlertTriangle, CheckCircle2, CircleSlash, Eye, Loader2, X } from 'lucide-react'
 import type { StatementItem } from '../lib/runs'
-import type { NotebookRunSummary } from '../types'
+import type { DbKind, NotebookRunSummary } from '../types'
 import ResultTable from './ResultTable'
 import Dialog from './Dialog'
 import { useLocale } from '../hooks/useLocale'
 import { errorCodeText, sparkErrorKind } from '../lib/error-copy'
 import { stripLeadingCommentsForDisplay } from '../lib/sql'
+import { engineLabelKey } from '../lib/db-provider'
+import { formatDateTime } from '../lib/time'
 
 interface Props {
   statements: StatementItem[]
   activeIndex: number | null
   onSelectIndex: (index: number) => void
   selectedRun?: NotebookRunSummary | null
+  // The data source the run in flight is running on; a saved run reads its own `database_name`.
+  runningDatabaseName?: string | null
+  // The target's engine, for the View SQL dialog title. The history drawer cannot provide it.
+  kind?: DbKind
 }
 
 // How much of a statement's SQL a sidebar entry's tooltip shows at most
@@ -65,7 +71,14 @@ function StatementRow({ item, index, active, now, onSelect }: RowProps) {
   )
 }
 
-export default function ResultsPanel({ statements, activeIndex, onSelectIndex, selectedRun = null }: Props) {
+export default function ResultsPanel({
+  statements,
+  activeIndex,
+  onSelectIndex,
+  selectedRun = null,
+  runningDatabaseName = null,
+  kind,
+}: Props) {
   const { t } = useLocale()
   // Re-render once a second while a statement runs, so its mm:ss timer keeps ticking.
   const [now, setNow] = useState(() => Date.now())
@@ -82,19 +95,24 @@ export default function ResultsPanel({ statements, activeIndex, onSelectIndex, s
   const activeResult = active?.result ?? null
   const activeError = active?.result?.error ? (errorCodeText(t, active.result) ?? active.result.error) : ''
   const activeIsContext = active?.result?.code ? sparkErrorKind(active.result.code) === 'context' : false
+  // The data source name in the header: a live run reads the pending run, a saved run its own name.
+  const databaseName = hasRunning ? (runningDatabaseName ?? null) : (selectedRun?.database_name ?? null)
+  const dialogRowCount =
+    activeResult?.changes !== undefined ? activeResult.changes : (activeResult?.results.length ?? 0)
+  const dialogUsesChanges = activeResult?.changes !== undefined
   // A live statement knows when it started; a saved run only knows the batch's start time.
   const runTime =
     active?.startedAt != null
-      ? new Date(active.startedAt).toLocaleString()
+      ? formatDateTime(active.startedAt)
       : selectedRun?.executed_at != null
-        ? new Date(selectedRun.executed_at).toLocaleString()
+        ? formatDateTime(selectedRun.executed_at)
         : null
 
   return (
     <>
       <div className="relative flex h-full overflow-hidden">
         {/* Per-statement sidebar: every submitted statement, in order */}
-        <div className="w-[150px] shrink-0 border-r border-ink-200 flex flex-col overflow-y-auto">
+        <div className="w-max shrink-0 border-r border-ink-200 flex flex-col overflow-y-auto">
           {statements.map((item, i) => (
             <StatementRow
               // biome-ignore lint/suspicious/noArrayIndexKey: one entry per submitted statement; its position is its identity
@@ -128,6 +146,14 @@ export default function ResultsPanel({ statements, activeIndex, onSelectIndex, s
                   <span className="tnum">{runTime}</span>
                 </>
               )}
+              {databaseName && (
+                <>
+                  <span className="text-ink-300" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="truncate max-w-[40%]">{databaseName}</span>
+                </>
+              )}
             </div>
           )}
           {activeResult?.error ? (
@@ -159,7 +185,19 @@ export default function ResultsPanel({ statements, activeIndex, onSelectIndex, s
         onOpenChange={(open) => {
           if (!open) setSqlDialog(null)
         }}
-        title={t('results.sql')}
+        title={
+          <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <span>{t('results.sql')}</span>
+            {activeResult && (
+              <span className="text-caption font-normal text-ink-500 tnum">
+                {dialogUsesChanges
+                  ? t(dialogRowCount === 1 ? 'results.change' : 'results.changes', { n: dialogRowCount })
+                  : t(dialogRowCount === 1 ? 'results.row' : 'results.rows', { n: dialogRowCount })}
+              </span>
+            )}
+            {kind != null && <span className="text-caption font-normal text-ink-500">{t(engineLabelKey(kind))}</span>}
+          </span>
+        }
       >
         <div className="px-5 py-4">
           <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-ink-50 p-3 font-mono text-caption text-ink-700">
