@@ -6,7 +6,6 @@ import RunHistoryBar, { type RunInFlight } from './RunHistoryBar'
 
 interface Props {
   running: boolean
-  cancelling: boolean
   runError: string
   transient: StatementResult[] | null
   statements: StatementItem[]
@@ -21,7 +20,6 @@ interface Props {
   onSelectRun: (runId: string) => void
   onLoadMore: () => void
   onDeleteRun: (runId: string) => void
-  onCancelRun: () => void
 }
 
 // The results half of the query page: the run history strip and the per-statement panel below it.
@@ -31,7 +29,6 @@ interface Props {
 // save hides the strip so a stale saved tab cannot sit above results that belong to another round.
 export default function QueryResults({
   running,
-  cancelling,
   runError,
   transient,
   statements,
@@ -46,7 +43,6 @@ export default function QueryResults({
   pendingRun,
   onLoadMore,
   onDeleteRun,
-  onCancelRun,
 }: Props) {
   // A transient run whose every statement succeeded hides the strip (its results are the current
   // round's, not a saved tab's); a transient failure keeps it so the reader can still navigate.
@@ -76,13 +72,7 @@ export default function QueryResults({
         </div>
       ) : (
         <div className="flex-1 overflow-hidden">
-          <ResultsPanel
-            statements={statements}
-            activeIndex={activeIndex}
-            onSelectIndex={onSelectIndex}
-            cancelling={cancelling}
-            onCancel={onCancelRun}
-          />
+          <ResultsPanel statements={statements} activeIndex={activeIndex} onSelectIndex={onSelectIndex} />
         </div>
       )}
     </>

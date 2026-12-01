@@ -59,11 +59,11 @@ describe('ResultsPanel statement list', () => {
 })
 
 describe('ResultsPanel running entry', () => {
-  it('shows a spinner, a mm:ss timer and a cancel button', () => {
+  it('shows a spinner and a mm:ss timer, with no per-entry cancel button', () => {
     const html = render([item('SELECT 1', 'running', { startedAt: 0 })], null)
     expect(html).toContain('animate-spin')
-    expect(html).toContain('Cancel')
     expect(html).toMatch(/\d+:\d{2}/)
+    expect(html).not.toContain('Cancel')
   })
 })
 

@@ -39,13 +39,13 @@ describe('RunActionButton', () => {
 
   it('turns into the cancel button while a run is in flight, staying clickable', () => {
     const html = render({ running: true })
-    // Spinning, clickable (no disabled), and saying what a click does on hover
+    // Spinning, clickable (no disabled), and reading what a click does
     expect(html).toContain('animate-spin')
     expect(html).toContain('aria-busy="true"')
     expect(html).not.toContain('disabled')
     expect(html).toContain(`title="${t('query.cancel_run')}"`)
-    // The label itself stays the run's own: the spinner and the tooltip carry the state
-    expect(html).toContain('>Run<')
+    expect(html).toContain(`>${t('query.cancel_run')}<`)
+    expect(html).not.toContain('>Run<')
     expect(html).not.toContain(t('query.cancelling'))
   })
 
