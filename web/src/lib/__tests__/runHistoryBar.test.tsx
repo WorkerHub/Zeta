@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it } from 'vitest'
-import RunHistoryBar from '../../components/RunHistoryBar'
+import RunHistoryBar, { type RunInFlight } from '../../components/RunHistoryBar'
 import type { NotebookRunSummary } from '../../types'
 import { setLocale, t } from '../translations'
 
@@ -44,11 +44,14 @@ const run = (id: string, seq: number, sql = 'SELECT 1'): NotebookRunSummary => (
 
 const runs = [run('run-3', 3), run('run-2', 2), run('run-1', 1)]
 
-function render(props: { selected?: NotebookRunSummary | null; list?: NotebookRunSummary[] } = {}) {
+function render(
+  props: { selected?: NotebookRunSummary | null; list?: NotebookRunSummary[]; inFlight?: RunInFlight | null } = {}
+) {
   return renderToStaticMarkup(
     <RunHistoryBar
       runs={props.list ?? runs}
       selected={props.selected === undefined ? runs[0]! : props.selected}
+      inFlight={props.inFlight ?? null}
       hasMore={false}
       loading={false}
       loadError={false}
@@ -176,5 +179,23 @@ describe('RunHistoryBar keeps its tab semantics', () => {
     expect(html).toContain(t('runs.tablist'))
     expect(html.match(/aria-selected="true"/g)).toHaveLength(1)
     expect(html.match(/tabindex="0"/gi)).toHaveLength(1)
+  })
+})
+
+describe('RunHistoryBar run in flight', () => {
+  it('shows the current round as a highlighted spinner tab ahead of the saved runs', () => {
+    const html = render({ inFlight: { databaseName: 'analytics', seq: null } })
+    expect(html).toContain(`id="run-tab-in-flight"`)
+    expect(html).toContain('aria-selected="true"')
+    expect(html).toContain(t('runs.running'))
+    // The previous saved run stops being highlighted while the current round owns the panel.
+    expect(wrappers(html).filter((w) => w.includes('run-tab-accent'))).toHaveLength(1)
+    expect(html.match(/aria-selected="false"/g)).toHaveLength(3)
+  })
+
+  it('shows the run number once the server names it', () => {
+    const html = render({ inFlight: { databaseName: 'analytics', seq: 5 } })
+    expect(html).toContain('#5')
+    expect(html).toContain('aria-selected="true"')
   })
 })

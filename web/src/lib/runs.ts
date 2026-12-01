@@ -134,6 +134,9 @@ export interface PendingRun {
   transient: StatementResult[] | null
   statements: StatementItem[]
   databaseName: string
+  // The run's number within its notebook once the server names it (the batch `started` event
+  // carries it before any statement runs); null until then.
+  seq: number | null
 }
 
 export const idlePending: PendingRun = {
@@ -143,6 +146,7 @@ export const idlePending: PendingRun = {
   transient: null,
   statements: [],
   databaseName: '',
+  seq: null,
 }
 
 export const runningPending = (databaseName: string, statements: string[]): PendingRun => ({
@@ -152,7 +156,15 @@ export const runningPending = (databaseName: string, statements: string[]): Pend
   transient: null,
   statements: initStatements(statements),
   databaseName,
+  seq: null,
 })
+
+// The server named the in-flight run (the batch `started` event carries its number): the history
+// strip's current-round tab shows that number as soon as it is known, and a spinner alone before.
+export function runStarted(pending: PendingRun, seq: number): PendingRun {
+  if (!pending.running || pending.seq === seq) return pending
+  return { ...pending, seq }
+}
 
 // The cancel signal is in flight: the button says so, the run keeps running. A run that is not in
 // flight is returned untouched, so a late write cannot make an idle notebook look like it is

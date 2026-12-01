@@ -6,9 +6,18 @@ import { stripLeadingCommentsForDisplay } from '../lib/sql'
 import { timeAgo } from '../lib/time'
 import type { NotebookRunSummary } from '../types'
 
+// The run currently in flight, as the strip's "current round" tab presents it. It is not a saved
+// run: it has no id, no outcome and no row count yet — only the data source it runs on and its
+// number once the server names it.
+export interface RunInFlight {
+  databaseName: string
+  seq: number | null
+}
+
 interface Props {
   runs: NotebookRunSummary[] // newest (highest number) first
   selected: NotebookRunSummary | null // the run whose results are shown; null before the notebook's first run
+  inFlight?: RunInFlight | null // the run in flight, shown as a spinner tab ahead of the saved runs
   hasMore: boolean
   loading: boolean
   loadError: boolean
@@ -27,6 +36,7 @@ const TOOLTIP_SQL_LENGTH = 200
 export default function RunHistoryBar({
   runs,
   selected,
+  inFlight = null,
   hasMore,
   loading,
   loadError,
@@ -111,6 +121,9 @@ export default function RunHistoryBar({
 
   // Left = newer, right = older, as on screen
   function onTabKeyDown(e: KeyboardEvent<HTMLButtonElement>, index: number) {
+    // The current round owns the panel while it runs, so saved tabs are context only then — the
+    // same guard as their click handler, and it also covers Delete / Backspace below.
+    if (inFlight) return
     let next: number
     switch (e.key) {
       case 'ArrowLeft':
@@ -148,9 +161,20 @@ export default function RunHistoryBar({
         <History size={12} className="text-ink-400 shrink-0" />
         <span
           className="hidden sm:block truncate min-w-0 max-w-[40%]"
-          title={selected ? new Date(selected.executed_at).toLocaleString() : undefined}
+          title={
+            inFlight
+              ? inFlight.databaseName || undefined
+              : selected
+                ? new Date(selected.executed_at).toLocaleString()
+                : undefined
+          }
         >
-          {selected ? (
+          {inFlight ? (
+            <>
+              <Loader2 size={12} className="animate-spin shrink-0 text-ink-500 align-[-1px]" aria-hidden="true" />
+              {inFlight.databaseName ? ` · ${inFlight.databaseName}` : null}
+            </>
+          ) : selected ? (
             <>
               {t('runs.ran_at', { time: ago(selected) })}
               {selected.database_name && ` · ${selected.database_name}`} · {outcome(selected)}
@@ -165,8 +189,24 @@ export default function RunHistoryBar({
           {/* ml-auto keeps a short strip at the right; a long one overflows to the right and scrolls */}
           <div className="ml-auto flex items-center gap-1 shrink-0">
             <div role="tablist" aria-label={t('runs.tablist')} className="run-tab-strip flex items-center gap-1">
+              {inFlight && (
+                <div className="flex items-center shrink-0 rounded-md border border-brand-200 bg-brand-50 text-brand-700 run-tab-accent">
+                  <button
+                    type="button"
+                    role="tab"
+                    id="run-tab-in-flight"
+                    aria-selected="true"
+                    tabIndex={0}
+                    className="flex items-center gap-1 pl-1.5 pr-1 py-0.5 rounded-md font-mono tnum focus-visible:outline-2 focus-visible:outline-brand-600 dark:focus-visible:outline-brand-400"
+                  >
+                    <Loader2 size={11} className="animate-spin text-brand-600 shrink-0" aria-hidden="true" />
+                    <span className="sr-only">{t('runs.running')}</span>
+                    {inFlight.seq != null ? `#${inFlight.seq}` : null}
+                  </button>
+                </div>
+              )}
               {runs.map((run, index) => {
-                const active = run.id === selected?.id
+                const active = !inFlight && run.id === selected?.id
                 const failed = run.error_count > 0
                 // Neither a failure nor a success: a run the user cancelled
                 const cancelled = !failed && !!run.cancelled
@@ -189,7 +229,11 @@ export default function RunHistoryBar({
                         if (el) tabRefs.current.set(run.id, el)
                         else tabRefs.current.delete(run.id)
                       }}
-                      onClick={() => onSelect(run.id)}
+                      // The current round owns the panel while it runs, so saved tabs are context
+                      // only then; the drawer remains the place to browse them mid-run.
+                      onClick={() => {
+                        if (!inFlight) onSelect(run.id)
+                      }}
                       onKeyDown={(e) => onTabKeyDown(e, index)}
                       title={tooltip(run)}
                       className="flex items-center gap-1 pl-1.5 pr-1 py-0.5 rounded-md font-mono tnum focus-visible:outline-2 focus-visible:outline-brand-600 dark:focus-visible:outline-brand-400"

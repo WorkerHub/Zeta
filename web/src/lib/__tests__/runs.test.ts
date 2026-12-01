@@ -11,6 +11,7 @@ import {
   receivePage,
   removeRun,
   runningPending,
+  runStarted,
   settleRun,
   statementDone,
   statementStarted,
@@ -150,6 +151,15 @@ describe('the run in flight', () => {
     expect(pending.running).toBe(true)
     expect(pending.statements).toHaveLength(3)
     expect(pending.statements.every((s) => s.phase === 'queued')).toBe(true)
+  })
+
+  it('names the run in flight once the server reports its number', () => {
+    const pending = runningPending('one', ['SELECT 1'])
+    expect(pending.seq).toBeNull()
+    const named = runStarted(pending, 7)
+    expect(named.seq).toBe(7)
+    expect(runStarted(named, 7)).toBe(named)
+    expect(runStarted(idlePending, 7)).toBe(idlePending)
   })
 
   // 正在取消… belongs to the run in flight, so it goes away with it

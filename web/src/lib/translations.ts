@@ -499,6 +499,7 @@ export const translations: Record<Locale, Record<string, string>> = {
     // Saved runs
     'runs.ran_at': 'Ran {time}',
     'runs.tablist': 'Saved runs',
+    'runs.running': 'Running',
     'runs.succeeded': 'Succeeded',
     'runs.failed': 'Failed',
     'runs.database': 'Data source: {name}',
@@ -1079,6 +1080,7 @@ export const translations: Record<Locale, Record<string, string>> = {
     // Saved runs
     'runs.ran_at': '运行于 {time}',
     'runs.tablist': '运行记录',
+    'runs.running': '运行中',
     'runs.succeeded': '成功',
     'runs.failed': '失败',
     'runs.database': '数据源：{name}',

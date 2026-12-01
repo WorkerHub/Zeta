@@ -146,10 +146,13 @@ export default function QueryPage() {
     runError,
     transient,
     pendingStatements,
+    pendingDatabaseName,
+    pendingSeq,
     selectedRun,
     selectedResults,
     startRun,
     finishRun,
+    runStarted: markRunStarted,
     setCancelling,
     statementStarted: markStatementStarted,
     statementDone: markStatementDone,
@@ -403,6 +406,7 @@ export default function QueryPage() {
         for await (const ev of events) {
           if (ev.type === 'started') {
             started = { run_id: ev.run_id, seq: ev.seq, executed_at: ev.executed_at }
+            if (typeof ev.seq === 'number') markRunStarted(nbId, ev.seq)
           } else if (ev.type === 'statement_started') {
             markStatementStarted(nbId, ev.index)
           } else if (ev.type === 'statement_done') {
@@ -453,6 +457,7 @@ export default function QueryPage() {
     isConnected,
     startRun,
     finishRun,
+    markRunStarted,
     markStatementStarted,
     markStatementDone,
     markAbortRemaining,
@@ -1023,6 +1028,7 @@ export default function QueryPage() {
               activeIndex={activeResultIdx}
               onSelectIndex={setActiveResultIdx}
               runList={runs.list}
+              pendingRun={running ? { databaseName: pendingDatabaseName, seq: pendingSeq } : null}
               hasMore={runs.hasMore}
               listLoading={runs.loading}
               listError={runs.loadError}

@@ -10,6 +10,7 @@ import {
   receivePage,
   removeRun,
   runningPending,
+  runStarted as markRunStarted,
   settleRun,
   withCancelling,
   abortRemaining as markAbortRemaining,
@@ -193,6 +194,15 @@ export function useNotebookRuns(activeId: string | null) {
     [commitPending]
   )
 
+  const runStarted = useCallback(
+    (nbId: string, seq: number) => {
+      const current = pendingRef.current[nbId] ?? idlePending
+      if (!current.running) return
+      commitPending(nbId, markRunStarted(current, seq))
+    },
+    [commitPending]
+  )
+
   const statementStarted = useCallback(
     (nbId: string, index: number) => patchStatement(nbId, (items) => markStatementStarted(items, index)),
     [patchStatement]
@@ -264,12 +274,15 @@ export function useNotebookRuns(activeId: string | null) {
     runError: activePending.error,
     transient: activePending.transient,
     pendingStatements: activePending.statements,
+    pendingDatabaseName: activePending.databaseName,
+    pendingSeq: activePending.seq,
     selectRun,
     loadMore,
     deleteRun,
     clearRuns,
     startRun,
     finishRun,
+    runStarted,
     setCancelling,
     statementStarted,
     statementDone,

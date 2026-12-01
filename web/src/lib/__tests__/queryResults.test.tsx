@@ -42,6 +42,7 @@ function render(props: Partial<Parameters<typeof QueryResults>[0]> = {}) {
       activeIndex={0}
       onSelectIndex={noop}
       runList={[oldRun]}
+      pendingRun={null}
       hasMore={false}
       listLoading={false}
       listError={false}
@@ -59,9 +60,17 @@ describe('QueryResults run history strip', () => {
     expect(render()).toContain(`aria-label="${t('runs.tablist')}"`)
   })
 
-  it('hides the strip while a run is in flight', () => {
-    const html = render({ running: true, selectedRun: null, statements: [] })
-    expect(html).not.toContain(`aria-label="${t('runs.tablist')}"`)
+  it('keeps the strip while a run is in flight, with the current round as the selected tab', () => {
+    const html = render({
+      running: true,
+      selectedRun: oldRun,
+      statements: [],
+      pendingRun: { databaseName: 'one', seq: 4 },
+    })
+    expect(html).toContain(`aria-label="${t('runs.tablist')}"`)
+    expect(html).toContain(`id="run-tab-in-flight"`)
+    expect(html).toContain('aria-selected="true"')
+    expect(html).toContain('#4')
   })
 })
 
