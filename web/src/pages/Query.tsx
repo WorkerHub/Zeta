@@ -1026,7 +1026,11 @@ export default function QueryPage() {
               selectedRun={selectedRun}
               activeIndex={activeResultIdx}
               onSelectIndex={setActiveResultIdx}
-              kind={selectedDb?.kind}
+              kind={
+                running || transient !== null
+                  ? selectedDb?.kind
+                  : databases.find((d) => d.id === selectedRun?.database_id)?.kind
+              }
               runList={runs.list}
               pendingRun={running ? { databaseName: pendingDatabaseName, seq: pendingSeq } : null}
               hasMore={runs.hasMore}
