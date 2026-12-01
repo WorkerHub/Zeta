@@ -34,12 +34,11 @@ interface RowProps {
   item: StatementItem
   index: number
   active: boolean
-  now: number
   onSelect: (index: number) => void
 }
 
-function StatementRow({ item, index, active, now, onSelect }: RowProps) {
-  const clickable = item.phase === 'success' || item.phase === 'error'
+function StatementRow({ item, index, active, onSelect }: RowProps) {
+  const clickable = item.phase === 'success' || item.phase === 'error' || item.phase === 'running'
   const sql = stripLeadingCommentsForDisplay(item.sql)
   const title =
     sql.length > SIDEBAR_TOOLTIP_SQL_LENGTH ? `${sql.slice(0, SIDEBAR_TOOLTIP_SQL_LENGTH)}…` : sql || undefined
@@ -56,9 +55,6 @@ function StatementRow({ item, index, active, now, onSelect }: RowProps) {
         {item.phase === 'error' && <X size={10} className="text-danger-600 shrink-0" />}
         {item.phase === 'cancelled' && <CircleSlash size={10} className="text-ink-400 shrink-0" />}
         <span className={`text-micro tnum ${active ? 'text-ink-700' : 'text-ink-500'}`}>#{index + 1}</span>
-        {item.phase === 'running' && item.startedAt != null && (
-          <span className="text-micro tnum text-ink-500">{mmss(now - item.startedAt)}</span>
-        )}
       </div>
     </div>
   )
@@ -68,6 +64,52 @@ function StatementRow({ item, index, active, now, onSelect }: RowProps) {
     <button type="button" onClick={() => onSelect(index)}>
       {body}
     </button>
+  )
+}
+
+// A blurred, fixed-shape skeleton table shown in the result area while the selected statement
+// runs. Its size does not change while a run is in flight, so the real table lands in the same
+// place without the panel resizing.
+function RunningPlaceholder() {
+  const columns = 4
+  const rows = 6
+  return (
+    <div className="overflow-hidden rounded-lg border border-ink-200 shadow-sm" aria-hidden="true">
+      <table className="w-full text-caption font-mono tnum blur-sm select-none">
+        <thead>
+          <tr className="bg-ink-100/50 border-b border-ink-200">
+            {Array.from({ length: columns }, (_, c) => (
+              <th
+                // biome-ignore lint/suspicious/noArrayIndexKey: static placeholder cell; its position is its identity
+                key={c}
+                className="text-left px-3 py-2 text-label text-ink-500 whitespace-nowrap"
+              >
+                {'\u00a0'}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {Array.from({ length: rows }, (_, r) => (
+            <tr
+              // biome-ignore lint/suspicious/noArrayIndexKey: static placeholder row; its position is its identity
+              key={r}
+              className="border-b border-ink-100"
+            >
+              {Array.from({ length: columns }, (_, c) => (
+                <td
+                  // biome-ignore lint/suspicious/noArrayIndexKey: static placeholder cell; its position is its identity
+                  key={c}
+                  className="px-3 py-2 text-caption text-ink-700 whitespace-nowrap max-w-[300px] truncate"
+                >
+                  {'\u00a0'}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }
 
@@ -93,6 +135,8 @@ export default function ResultsPanel({
 
   const active = activeIndex != null ? statements[activeIndex] : null
   const activeResult = active?.result ?? null
+  const activeRunning =
+    active?.phase === 'running' && active.startedAt != null ? { sql: active.sql, startedAt: active.startedAt } : null
   const activeError = active?.result?.error ? (errorCodeText(t, active.result) ?? active.result.error) : ''
   const activeIsContext = active?.result?.code ? sparkErrorKind(active.result.code) === 'context' : false
   // The data source name in the header: a live run reads the pending run, a saved run its own name.
@@ -120,7 +164,6 @@ export default function ResultsPanel({
               item={item}
               index={i}
               active={i === activeIndex}
-              now={now}
               onSelect={onSelectIndex}
             />
           ))}
@@ -128,6 +171,24 @@ export default function ResultsPanel({
 
         {/* Main area: the selected statement's result (or error), with its own info line above */}
         <div className="flex-1 overflow-auto min-w-0">
+          {activeRunning && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-ink-100 px-4 py-2 text-caption text-ink-500">
+              <Loader2 size={12} className="animate-spin shrink-0 text-ink-500" />
+              <span className="tnum">{mmss(now - activeRunning.startedAt)}</span>
+              <span className="text-ink-300" aria-hidden="true">
+                ·
+              </span>
+              <span className="tnum">{formatDateTime(activeRunning.startedAt)}</span>
+              {databaseName && (
+                <>
+                  <span className="text-ink-300" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="truncate max-w-[40%]">{databaseName}</span>
+                </>
+              )}
+            </div>
+          )}
           {activeResult && (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-ink-100 px-4 py-2 text-caption text-ink-500">
               <button type="button" onClick={() => setSqlDialog(activeResult.sql)} className="btn-ghost btn-sm gap-1.5">
@@ -176,6 +237,13 @@ export default function ResultsPanel({
           ) : activeResult ? (
             <div className="p-3">
               <ResultTable rows={activeResult.results} />
+            </div>
+          ) : activeRunning ? (
+            <div className="p-3 flex flex-col gap-3">
+              <pre className="whitespace-pre-wrap break-words rounded-lg bg-ink-50 p-3 font-mono text-caption text-ink-700">
+                {activeRunning.sql}
+              </pre>
+              <RunningPlaceholder />
             </div>
           ) : null}
         </div>
