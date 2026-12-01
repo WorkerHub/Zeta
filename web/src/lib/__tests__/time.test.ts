@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { formatTtl } from '../time'
+import { formatDateTime, formatTtl } from '../time'
+
+describe('formatDateTime', () => {
+  it('formats a fixed YYYY-MM-DD HH:mm:ss in local time, zero-padded', () => {
+    expect(formatDateTime(new Date(2025, 9, 9, 16, 53, 20).getTime())).toBe('2025-10-09 16:53:20')
+    expect(formatDateTime(new Date(2026, 0, 1, 3, 4, 5).getTime())).toBe('2026-01-01 03:04:05')
+  })
+})
 
 describe('formatTtl', () => {
   it('formats Chinese with the largest whole unit', () => {

@@ -3,7 +3,6 @@ import type { KeyboardEvent } from 'react'
 import { AlertCircle, CheckCircle2, CircleSlash, History, Loader2, X } from 'lucide-react'
 import { useLocale } from '../hooks/useLocale'
 import { stripLeadingCommentsForDisplay } from '../lib/sql'
-import { timeAgo } from '../lib/time'
 import type { NotebookRunSummary } from '../types'
 
 // The run currently in flight, as the strip's "current round" tab presents it. It is not a saved
@@ -44,7 +43,7 @@ export default function RunHistoryBar({
   onLoadMore,
   onDelete,
 }: Props) {
-  const { t, locale } = useLocale()
+  const { t } = useLocale()
   const scrollerRef = useRef<HTMLDivElement>(null)
   const tabRefs = useRef(new Map<string, HTMLButtonElement>())
   // Set by keyboard actions so focus follows the selected tab; never moved on load or click
@@ -97,7 +96,6 @@ export default function RunHistoryBar({
     return () => sc.removeEventListener('wheel', onWheel)
   }, [])
 
-  const ago = (run: NotebookRunSummary) => timeAgo(Math.floor(run.executed_at / 1000), locale)
   // A cancelled run says so; an error still wins, since a halt is what stopped the batch
   const outcome = (run: NotebookRunSummary) =>
     run.error_count > 0
@@ -159,25 +157,11 @@ export default function RunHistoryBar({
     <div className="shrink-0 border-b border-ink-200">
       <div className="flex items-center gap-2 px-3 py-1 text-caption text-ink-500 min-w-0">
         <History size={12} className="text-ink-400 shrink-0" />
-        <span
-          className="hidden sm:block truncate min-w-0 max-w-[40%]"
-          title={
-            inFlight
-              ? inFlight.databaseName || undefined
-              : selected
-                ? new Date(selected.executed_at).toLocaleString()
-                : undefined
-          }
-        >
-          {inFlight ? (
-            inFlight.databaseName
-          ) : selected ? (
-            <>
-              {t('runs.ran_at', { time: ago(selected) })}
-              {selected.database_name && ` · ${selected.database_name}`} · {outcome(selected)}
-            </>
-          ) : null}
-        </span>
+        {inFlight && (
+          <span className="hidden sm:block truncate min-w-0 max-w-[40%]" title={inFlight.databaseName || undefined}>
+            {inFlight.databaseName}
+          </span>
+        )}
         <div
           ref={scrollerRef}
           onScroll={loadMoreAtEnd}

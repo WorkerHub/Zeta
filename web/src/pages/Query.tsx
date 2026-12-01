@@ -1026,6 +1026,7 @@ export default function QueryPage() {
               selectedRun={selectedRun}
               activeIndex={activeResultIdx}
               onSelectIndex={setActiveResultIdx}
+              kind={selectedDb?.kind}
               runList={runs.list}
               pendingRun={running ? { databaseName: pendingDatabaseName, seq: pendingSeq } : null}
               hasMore={runs.hasMore}

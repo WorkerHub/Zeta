@@ -1,6 +1,6 @@
 import { AlertCircle } from 'lucide-react'
 import type { StatementItem } from '../lib/runs'
-import type { NotebookRunSummary, StatementResult } from '../types'
+import type { DbKind, NotebookRunSummary, StatementResult } from '../types'
 import ResultsPanel from './ResultsPanel'
 import RunHistoryBar, { type RunInFlight } from './RunHistoryBar'
 
@@ -12,6 +12,7 @@ interface Props {
   selectedRun: NotebookRunSummary | null
   activeIndex: number | null
   onSelectIndex: (index: number) => void
+  kind?: DbKind
   runList: NotebookRunSummary[]
   pendingRun: RunInFlight | null
   hasMore: boolean
@@ -35,6 +36,7 @@ export default function QueryResults({
   selectedRun,
   activeIndex,
   onSelectIndex,
+  kind,
   runList,
   hasMore,
   listLoading,
@@ -77,6 +79,8 @@ export default function QueryResults({
             activeIndex={activeIndex}
             onSelectIndex={onSelectIndex}
             selectedRun={selectedRun}
+            runningDatabaseName={pendingRun?.databaseName ?? null}
+            kind={kind}
           />
         </div>
       )}

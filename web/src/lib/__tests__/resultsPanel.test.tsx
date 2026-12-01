@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ResultsPanel from '../../components/ResultsPanel'
 import type { StatementItem } from '../../lib/runs'
-import type { NotebookRunSummary, StatementResult } from '../../types'
+import type { DbKind, NotebookRunSummary, StatementResult } from '../../types'
+import { formatDateTime } from '../../lib/time'
 
 const noop = () => {}
 
@@ -24,10 +25,17 @@ const item = (sql: string, phase: StatementItem['phase'], extra: Partial<Stateme
 function render(
   statements: StatementItem[],
   activeIndex: number | null = null,
-  selectedRun: NotebookRunSummary | null = null
+  selectedRun: NotebookRunSummary | null = null,
+  extra: { runningDatabaseName?: string | null; kind?: DbKind } = {}
 ) {
   return renderToStaticMarkup(
-    <ResultsPanel statements={statements} activeIndex={activeIndex} onSelectIndex={noop} selectedRun={selectedRun} />
+    <ResultsPanel
+      statements={statements}
+      activeIndex={activeIndex}
+      onSelectIndex={noop}
+      selectedRun={selectedRun}
+      {...extra}
+    />
   )
 }
 
@@ -108,7 +116,38 @@ describe('ResultsPanel main area', () => {
       accessible: true,
     }
     const html = render([item('SELECT 1', 'success', { startedAt: null })], 0, run)
-    expect(html).toContain(new Date(1_760_000_000_000).toLocaleString())
+    expect(html).toContain(formatDateTime(1_760_000_000_000))
+  })
+
+  it('shows the saved run data source after the date/time in the header', () => {
+    const run: NotebookRunSummary = {
+      id: 'run-1',
+      seq: 1,
+      notebook_id: 'nb-1',
+      database_id: 'db-1',
+      database_name: 'analytics',
+      sql: 'SELECT 1',
+      statement_count: 1,
+      row_count: 1,
+      error_count: 0,
+      duration_ms: 42,
+      storage_truncated: 0,
+      results_bytes: 10,
+      executed_at: 1_760_000_000_000,
+      accessible: true,
+    }
+    const html = render([item('SELECT 1', 'success', { startedAt: null })], 0, run)
+    expect(html).toContain('analytics')
+  })
+
+  it('shows the running data source after the date/time in the header', () => {
+    const html = render(
+      [item('SELECT 1', 'running', { startedAt: 0 }), item('SELECT 2', 'success', { result: result('SELECT 2') })],
+      1,
+      null,
+      { runningDatabaseName: 'analytics' }
+    )
+    expect(html).toContain('analytics')
   })
 
   it('renders a plain SQL error in the red box with the worker message', () => {

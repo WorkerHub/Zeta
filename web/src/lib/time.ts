@@ -1,5 +1,14 @@
 import type { Locale } from './i18n'
 
+// Fixed run date/time: YYYY-MM-DD HH:mm:ss in the browser's local timezone, independent of the
+// user's locale (no AM/PM, always 24-hour). The query results header uses it for both live and
+// saved runs.
+export function formatDateTime(ms: number): string {
+  const d = new Date(ms)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
 // Short relative time ("5m ago" / "5分钟前") for a Unix timestamp in seconds
 export function timeAgo(ts: number, locale: Locale): string {
   const diff = Math.floor(Date.now() / 1000) - ts
