@@ -477,6 +477,7 @@ export default function RunHistoryDrawer({
                           statements={completedStatements(selectedResults.results, selectedRun.statement_count)}
                           activeIndex={resultIdx}
                           onSelectIndex={setResultIdx}
+                          selectedRun={selectedRun}
                         />
                       </div>
                     ) : (

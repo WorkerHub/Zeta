@@ -72,7 +72,12 @@ export default function QueryResults({
         </div>
       ) : (
         <div className="flex-1 overflow-hidden">
-          <ResultsPanel statements={statements} activeIndex={activeIndex} onSelectIndex={onSelectIndex} />
+          <ResultsPanel
+            statements={statements}
+            activeIndex={activeIndex}
+            onSelectIndex={onSelectIndex}
+            selectedRun={selectedRun}
+          />
         </div>
       )}
     </>

@@ -120,7 +120,7 @@ describe('cacheResults', () => {
 
 describe('the run in flight', () => {
   it('turns a settled run into the selected saved one', () => {
-    const settled = settleRun(runningPending('one', ['SELECT 1']), {
+    const settled = settleRun(runningPending('one', ['SELECT 1'], 1), {
       run: run('new', 4),
       results: [{ sql: 'SELECT 1', results: [], duration_ms: 1 }],
     })
@@ -133,29 +133,29 @@ describe('the run in flight', () => {
 
   it('keeps results the server did not name as transient', () => {
     const results = [{ sql: 'SELECT 1', results: [{ a: 1 }], duration_ms: 2 }]
-    expect(settleRun(runningPending('one', ['SELECT 1']), { run: null, results })).toMatchObject({
+    expect(settleRun(runningPending('one', ['SELECT 1'], 1), { run: null, results })).toMatchObject({
       accepted: true,
       pending: { running: false, error: '', transient: results },
     })
   })
 
   it('keeps a reported error', () => {
-    expect(settleRun(runningPending('one', ['SELECT 1']), { error: 'boom' })).toMatchObject({
+    expect(settleRun(runningPending('one', ['SELECT 1'], 1), { error: 'boom' })).toMatchObject({
       accepted: true,
       pending: { running: false, error: 'boom', transient: null },
     })
   })
 
   it('seeds every submitted statement as queued', () => {
-    const pending = runningPending('one', ['SELECT 1', 'SELECT 2', 'SELECT 3'])
+    const pending = runningPending('one', ['SELECT 1', 'SELECT 2', 'SELECT 3'], 1)
     expect(pending.running).toBe(true)
     expect(pending.statements).toHaveLength(3)
     expect(pending.statements.every((s) => s.phase === 'queued')).toBe(true)
   })
 
-  it('names the run in flight once the server reports its number', () => {
-    const pending = runningPending('one', ['SELECT 1'])
-    expect(pending.seq).toBeNull()
+  it('seeds the predicted run number and lets the server correct it', () => {
+    const pending = runningPending('one', ['SELECT 1'], 1)
+    expect(pending.seq).toBe(1)
     const named = runStarted(pending, 7)
     expect(named.seq).toBe(7)
     expect(runStarted(named, 7)).toBe(named)
@@ -164,7 +164,7 @@ describe('the run in flight', () => {
 
   // 正在取消… belongs to the run in flight, so it goes away with it
   it('marks the run in flight as cancelling, and can take it back', () => {
-    const pending = runningPending('one', ['SELECT 1'])
+    const pending = runningPending('one', ['SELECT 1'], 1)
     const cancelling = withCancelling(pending, true)
     expect(cancelling).toMatchObject({ running: true, cancelling: true })
     expect(withCancelling(cancelling, false)).toMatchObject({ running: true, cancelling: false })
@@ -177,7 +177,7 @@ describe('the run in flight', () => {
   })
 
   it('lands a cancelled execution as its own outcome', () => {
-    const settled = settleRun(withCancelling(runningPending('one', ['SELECT SLEEP(30)']), true), {
+    const settled = settleRun(withCancelling(runningPending('one', ['SELECT SLEEP(30)'], 1), true), {
       run: run('cancelled', 9),
       results: [{ sql: 'SELECT SLEEP(30)', results: [], duration_ms: 1500, cancelled: true }],
     })
@@ -188,7 +188,7 @@ describe('the run in flight', () => {
 
   it('keeps the terminal statements with results the server did not name', () => {
     const results: StatementResult[] = [{ sql: 'SELECT boom', results: [], duration_ms: 0, error: 'no such column' }]
-    const pending = runningPending('one', ['SELECT 1', 'SELECT boom', 'SELECT 3'])
+    const pending = runningPending('one', ['SELECT 1', 'SELECT boom', 'SELECT 3'], 1)
     const done = statementDone(
       statementDone(pending.statements, 0, { sql: 'SELECT 1', results: [{ n: 1 }], duration_ms: 1 }),
       1,

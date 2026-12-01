@@ -178,7 +178,11 @@ export function useNotebookRuns(activeId: string | null) {
 
   const startRun = useCallback(
     (nbId: string, databaseName: string, statements: string[]) => {
-      commitPending(nbId, runningPending(databaseName, statements))
+      // The next run's number is one past the newest saved run. `list` may still be loading (or
+      // may have been cleared), so this is a prediction: the batch `started` event or the saved
+      // run's summary corrects it once the server names the run.
+      const newest = byNotebookRef.current[nbId]?.list[0]?.seq ?? 0
+      commitPending(nbId, runningPending(databaseName, statements, newest + 1))
     },
     [commitPending]
   )

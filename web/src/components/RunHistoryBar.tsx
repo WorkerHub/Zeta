@@ -8,7 +8,7 @@ import type { NotebookRunSummary } from '../types'
 
 // The run currently in flight, as the strip's "current round" tab presents it. It is not a saved
 // run: it has no id, no outcome and no row count yet — only the data source it runs on and its
-// number once the server names it.
+// number, predicted when the run starts and corrected once the server names it.
 export interface RunInFlight {
   databaseName: string
   seq: number | null
@@ -170,10 +170,7 @@ export default function RunHistoryBar({
           }
         >
           {inFlight ? (
-            <>
-              <Loader2 size={12} className="animate-spin shrink-0 text-ink-500 align-[-1px]" aria-hidden="true" />
-              {inFlight.databaseName ? ` · ${inFlight.databaseName}` : null}
-            </>
+            inFlight.databaseName
           ) : selected ? (
             <>
               {t('runs.ran_at', { time: ago(selected) })}
@@ -199,7 +196,6 @@ export default function RunHistoryBar({
                     tabIndex={0}
                     className="flex items-center gap-1 pl-1.5 pr-1 py-0.5 rounded-md font-mono tnum focus-visible:outline-2 focus-visible:outline-brand-600 dark:focus-visible:outline-brand-400"
                   >
-                    <Loader2 size={11} className="animate-spin text-brand-600 shrink-0" aria-hidden="true" />
                     <span className="sr-only">{t('runs.running')}</span>
                     {inFlight.seq != null ? `#${inFlight.seq}` : null}
                   </button>

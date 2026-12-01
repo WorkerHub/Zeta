@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ResultsPanel from '../../components/ResultsPanel'
 import type { StatementItem } from '../../lib/runs'
-import type { StatementResult } from '../../types'
+import type { NotebookRunSummary, StatementResult } from '../../types'
 
 const noop = () => {}
 
@@ -21,24 +21,30 @@ const item = (sql: string, phase: StatementItem['phase'], extra: Partial<Stateme
   ...extra,
 })
 
-function render(statements: StatementItem[], activeIndex: number | null = null) {
-  return renderToStaticMarkup(<ResultsPanel statements={statements} activeIndex={activeIndex} onSelectIndex={noop} />)
+function render(
+  statements: StatementItem[],
+  activeIndex: number | null = null,
+  selectedRun: NotebookRunSummary | null = null
+) {
+  return renderToStaticMarkup(
+    <ResultsPanel statements={statements} activeIndex={activeIndex} onSelectIndex={noop} selectedRun={selectedRun} />
+  )
 }
 
 describe('ResultsPanel statement list', () => {
-  it('previews every statement from its own first line, without the comments above it', () => {
+  it('shows each statement in its tooltip, without the comments above it', () => {
     const html = render([item('-- 用户量\nSELECT 1', 'success'), item('# 订单量\nSELECT 2', 'success')], 0)
-    expect(html).toContain('>SELECT 1</div>')
-    expect(html).toContain('>SELECT 2</div>')
+    expect(html).toContain('SELECT 1')
+    expect(html).toContain('SELECT 2')
     expect(html).not.toContain('-- 用户量')
     expect(html).not.toContain('# 订单量')
   })
 
-  it('marks a success green with its row count and duration', () => {
+  it('marks a success green and shows the statement duration in the header', () => {
     const html = render([item('SELECT 1', 'success', { result: result('SELECT 1', { results: [{ n: 1 }] }) })], 0)
     expect(html).toContain('text-success-600')
-    expect(html).toContain('1r')
     expect(html).toContain('3ms')
+    expect(html).not.toContain('1r')
   })
 
   it('marks an error red and shows only the error body in the main area', () => {
@@ -76,6 +82,33 @@ describe('ResultsPanel main area', () => {
   it('shows the selected result table only', () => {
     const html = render([item('SELECT 1', 'success')], 0)
     expect(html).toContain('<table')
+  })
+
+  it('offers a View SQL button and the statement duration above the table', () => {
+    const html = render([item('SELECT 1', 'success', { result: result('SELECT 1', { duration_ms: 42 }) })], 0)
+    expect(html).toContain('View SQL')
+    expect(html).toContain('42ms')
+  })
+
+  it('shows the saved run time when the statement has no start time of its own', () => {
+    const run: NotebookRunSummary = {
+      id: 'run-1',
+      seq: 1,
+      notebook_id: 'nb-1',
+      database_id: 'db-1',
+      database_name: null,
+      sql: 'SELECT 1',
+      statement_count: 1,
+      row_count: 1,
+      error_count: 0,
+      duration_ms: 42,
+      storage_truncated: 0,
+      results_bytes: 10,
+      executed_at: 1_760_000_000_000,
+      accessible: true,
+    }
+    const html = render([item('SELECT 1', 'success', { startedAt: null })], 0, run)
+    expect(html).toContain(new Date(1_760_000_000_000).toLocaleString())
   })
 
   it('renders a plain SQL error in the red box with the worker message', () => {
