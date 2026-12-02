@@ -44,6 +44,7 @@ import { useSparkProfiles } from '../hooks/useSparkProfiles'
 import { useTheme } from '../hooks/useTheme'
 import { ApiError, databasesApi, queryApi } from '../lib/api'
 import { knocksBack } from '../lib/connection-state'
+import { caseShortcutExtension } from '../lib/editor-case'
 import { sqlLightFunctionCalls, sqlLightHighlighting } from '../lib/editor-highlight'
 import { errorCodeText, sparkErrorKind } from '../lib/error-copy'
 import { completedStatements } from '../lib/runs'
@@ -988,7 +989,13 @@ export default function QueryPage() {
                   setSelectedSql(selected)
                 }}
                 theme={isDark ? oneDark : 'light'}
-                extensions={[sql(), runShortcutExtension, sqlLightHighlighting, sqlLightFunctionCalls]}
+                extensions={[
+                  sql(),
+                  runShortcutExtension,
+                  caseShortcutExtension,
+                  sqlLightHighlighting,
+                  sqlLightFunctionCalls,
+                ]}
                 height="100%"
                 style={{ height: '100%', fontFamily: 'JetBrains Mono, monospace' }}
                 basicSetup={{ lineNumbers: true, foldGutter: false, autocompletion: true }}
