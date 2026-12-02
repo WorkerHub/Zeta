@@ -717,9 +717,15 @@
  * the editor rendered `monospace` → Courier, never JBM. `.cm-editor .cm-scroller` is more specific
  * than the base rule (0,2,0 vs 0,1,0), so it wins regardless of injection order. `.cm-content` and
  * `.cm-line` set no font-family of their own and inherit this one.
+ * Ligatures are disabled (`font-variant-ligatures: none` plus `liga`/`calt` off) so SQL operators
+ * such as `<=`, `>=`, `<>`, and `!=` always render as literal characters rather than merged glyphs.
  */
 .cm-editor .cm-scroller {
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  font-feature-settings:
+    "liga" 0,
+    "calt" 0;
 }
 
 /*
