@@ -17,6 +17,9 @@ export default function ResultTable({ rows }: Props) {
       <table className="w-full text-caption font-mono tnum">
         <thead>
           <tr className="bg-ink-100/50 border-b border-ink-200">
+            <th className="w-px px-2.5 py-2 text-right text-label text-ink-400 whitespace-nowrap select-none border-r border-ink-200">
+              #
+            </th>
             {columns.map((col) => (
               <th key={col} className="text-left px-3 py-2 text-label text-ink-500 whitespace-nowrap">
                 {col}
@@ -31,6 +34,9 @@ export default function ResultTable({ rows }: Props) {
               key={i}
               className="border-b border-ink-100 hover:bg-ink-50 transition-colors duration-(--duration-fast) ease-(--ease-standard)"
             >
+              <td className="w-px px-2.5 py-2 text-right text-caption text-ink-400 whitespace-nowrap select-none border-r border-ink-200">
+                {i + 1}
+              </td>
               {columns.map((col) => {
                 const val = row[col]
                 return (
