@@ -165,6 +165,7 @@ profile.post('/change-password', async (c) => {
     return c.json({ error: 'currentPassword and newPassword are required' }, 400)
   }
   if (body.newPassword.length < 8) return c.json({ error: 'Password must be at least 8 characters' }, 400)
+  if (body.newPassword.length > 256) return c.json({ error: 'Password too long' }, 400)
 
   const denied = await confirmPassword(c, body.currentPassword)
   if (denied) return denied
@@ -183,6 +184,10 @@ profile.post('/change-password', async (c) => {
 // ── TOTP Setup ────────────────────────────────────────────────────────────────
 
 profile.post('/totp/setup', async (c) => {
+  const body = await c.req.json<{ currentPassword?: unknown }>().catch(() => null)
+  const denied = await confirmPassword(c, body?.currentPassword)
+  if (denied) return denied
+
   const T = tables(c.env)
   const user = await c.env.DB.prepare(`SELECT email FROM ${T.users} WHERE id = ?1`)
     .bind(c.get('userId'))
@@ -200,8 +205,8 @@ profile.post('/totp/setup', async (c) => {
 })
 
 profile.post('/totp/confirm', async (c) => {
-  const body = await c.req.json<{ code?: string; name?: string }>().catch(() => null)
-  if (!body?.code) return c.json({ error: 'code is required' }, 400)
+  const body = await c.req.json<{ code?: unknown; name?: unknown }>().catch(() => null)
+  if (typeof body?.code !== 'string' || !body.code) return c.json({ error: 'code is required' }, 400)
 
   const secret = await c.env.KV.get(KV.totpSetup(c.get('userId')))
   if (!secret) return c.json({ error: 'Setup session expired. Start over.' }, 400)
@@ -213,11 +218,20 @@ profile.post('/totp/confirm', async (c) => {
 
   const T = tables(c.env)
   const id = uuid()
+  const label = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 64) : 'Authenticator'
   await c.env.DB.prepare(
     `INSERT INTO ${T.totp_credentials} (id, user_id, encrypted_secret, name, created_at) VALUES (?1, ?2, ?3, ?4, ?5)`
   )
-    .bind(id, c.get('userId'), encryptedSecret, body.name?.trim() || 'Authenticator', now())
+    .bind(id, c.get('userId'), encryptedSecret, label, now())
     .run()
+  c.executionCtx.waitUntil(
+    audit(c.env, {
+      userId: c.get('userId'),
+      action: 'add_totp',
+      resource: id,
+      ip: clientIp(c),
+    })
+  )
 
   return c.json({ message: 'TOTP authenticator added' })
 })
@@ -247,6 +261,10 @@ profile.delete('/totp/:id', async (c) => {
 // ── Passkey (WebAuthn) ────────────────────────────────────────────────────────
 
 profile.post('/passkey/register/options', async (c) => {
+  const body = await c.req.json<{ currentPassword?: unknown }>().catch(() => null)
+  const denied = await confirmPassword(c, body?.currentPassword)
+  if (denied) return denied
+
   const T = tables(c.env)
   const user = await c.env.DB.prepare(`SELECT id, email, name FROM ${T.users} WHERE id = ?1`)
     .bind(c.get('userId'))
@@ -281,20 +299,24 @@ profile.post('/passkey/register/verify', async (c) => {
 
   const expectedChallenge = await c.env.KV.get(KV.passkeyRegChallenge(c.get('userId')))
   if (!expectedChallenge) return c.json({ error: 'Challenge expired' }, 400)
+  await c.env.KV.delete(KV.passkeyRegChallenge(c.get('userId')))
 
-  const verification = await verifyRegistrationResponse({
-    response: body,
-    expectedChallenge,
-    expectedOrigin: resolveAppOrigin(c),
-    expectedRPID: resolveRpID(c),
-    requireUserVerification: true,
-  })
+  let verification: Awaited<ReturnType<typeof verifyRegistrationResponse>>
+  try {
+    verification = await verifyRegistrationResponse({
+      response: body,
+      expectedChallenge,
+      expectedOrigin: resolveAppOrigin(c),
+      expectedRPID: resolveRpID(c),
+      requireUserVerification: true,
+    })
+  } catch {
+    return c.json({ error: 'Verification failed' }, 400)
+  }
 
   if (!verification.verified || !verification.registrationInfo) {
     return c.json({ error: 'Verification failed' }, 400)
   }
-
-  await c.env.KV.delete(KV.passkeyRegChallenge(c.get('userId')))
 
   const { credential } = verification.registrationInfo
   const credId = credential.id
@@ -303,11 +325,20 @@ profile.post('/passkey/register/verify', async (c) => {
   const name = 'Passkey'
 
   const T = tables(c.env)
+  const id = uuid()
   await c.env.DB.prepare(
     `INSERT INTO ${T.passkey_credentials} (id, user_id, credential_id, public_key, sign_count, name, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`
   )
-    .bind(uuid(), c.get('userId'), credId, pubKey, counter, name, now())
+    .bind(id, c.get('userId'), credId, pubKey, counter, name, now())
     .run()
+  c.executionCtx.waitUntil(
+    audit(c.env, {
+      userId: c.get('userId'),
+      action: 'add_passkey',
+      resource: id,
+      ip: clientIp(c),
+    })
+  )
 
   return c.json({ message: 'Passkey registered' })
 })

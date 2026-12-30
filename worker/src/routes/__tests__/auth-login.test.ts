@@ -125,7 +125,7 @@ describe('refresh cookie', () => {
 
 describe('POST /api/auth/2fa/email-otp/send', () => {
   it('limits how often one account can trigger OTP emails', async () => {
-    const env = loginEnv({ has2fa: true })
+    const env = loginEnv({ has2fa: false })
     const pendingToken = await createPending2faToken(user.id, env)
     const statuses: number[] = []
     for (let i = 0; i < 4; i++) {
@@ -133,5 +133,12 @@ describe('POST /api/auth/2fa/email-otp/send', () => {
     }
     // No email provider in tests, so allowed sends fail with 500; the 4th is rate-limited
     expect(statuses).toEqual([500, 500, 500, 429])
+  })
+
+  it('blocks email OTP downgrade when TOTP or passkey is already configured', async () => {
+    const env = loginEnv({ has2fa: true })
+    const pendingToken = await createPending2faToken(user.id, env)
+    const res = await callWorker(env, '/api/auth/2fa/email-otp/send', postJson({ pendingToken }))
+    expect(res.status).toBe(403)
   })
 })
