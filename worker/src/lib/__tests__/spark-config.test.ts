@@ -38,9 +38,20 @@ describe('validateInstanceEntries', () => {
     }
   })
 
-  it('rejects spark.jars in entries', () => {
+  it('rejects spark.jars and dangerous JVM/classpath/package keys in entries', () => {
     const r = validateInstanceEntries({ 'spark.jars': 'a.jar' })
     expect(r).toMatchObject({ ok: false, error: expect.stringContaining('jars') })
+    for (const key of [
+      'spark.jars.packages',
+      'spark.files',
+      'spark.archives',
+      'spark.driver.extraJavaOptions',
+      'spark.executor.extraJavaOptions',
+      'spark.driver.extraClassPath',
+      'spark.executorEnv.LD_PRELOAD',
+    ]) {
+      expect(validateInstanceEntries({ [key]: 'x' }).ok, key).toBe(false)
+    }
   })
 
   it('rejects a runtime spark.sql.* key', () => {
@@ -109,8 +120,18 @@ describe('validateInstanceJars', () => {
     expect(validateInstanceJars([{ type: 'file', value: '  ' }]).ok).toBe(false)
   })
 
-  it('rejects a url that does not start with http(s)', () => {
-    expect(validateInstanceJars([{ type: 'url', value: 'file:///x.jar' }]).ok).toBe(false)
+  it('rejects non-https, credentialed, or private/metadata URL jars', () => {
+    for (const value of [
+      'file:///x.jar',
+      'http://example.com/x.jar',
+      'https://user:pass@example.com/x.jar',
+      'https://169.254.169.254/latest/meta-data/',
+      'https://127.0.0.1:8080/x.jar',
+      'https://10.0.0.1/x.jar',
+      'https://localhost/x.jar',
+    ]) {
+      expect(validateInstanceJars([{ type: 'url', value }]).ok, value).toBe(false)
+    }
   })
 
   it('rejects a bad sha256', () => {

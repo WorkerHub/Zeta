@@ -51,10 +51,16 @@ notebooks.get('/', async (c) => {
 notebooks.post('/', async (c) => {
   const userId = c.get('userId')
   const T = tables(c.env)
-  const body: { name?: string; database_id?: string | null } = await c.req
-    .json<{ name?: string; database_id?: string | null }>()
-    .catch(() => ({}))
-  const database_id = body.database_id ?? null
+  const body = await c.req
+    .json<{ name?: unknown; database_id?: unknown }>()
+    .catch(() => ({}) as Record<string, unknown>)
+  if (body.name !== undefined && typeof body.name !== 'string') {
+    return c.json({ error: 'name must be a string' }, 400)
+  }
+  if (typeof body.name === 'string' && body.name.trim().length > 200) {
+    return c.json({ error: 'name too long (max 200 chars)' }, 400)
+  }
+  const database_id = (body.database_id as string | null | undefined) ?? null
   if (!(await canUseDatabase(c, database_id))) return c.json({ error: DATABASE_DENIED }, 403)
 
   const count = await c.env.DB.prepare(`SELECT COUNT(*) as cnt FROM ${T.notebooks} WHERE user_id = ?1`)
@@ -72,7 +78,7 @@ notebooks.post('/', async (c) => {
 
   const id = uuid()
   const ts = now()
-  const name = body.name?.trim() || 'Untitled'
+  const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : 'Untitled'
   const position = (maxPos?.max_pos ?? -1) + 1
 
   await c.env.DB.prepare(
@@ -99,30 +105,28 @@ notebooks.patch('/:id', async (c) => {
     .first()
   if (!existing) return c.json({ error: 'Notebook not found' }, 404)
 
-  const body: {
-    name?: string
-    sql_content?: string
-    database_id?: string | null
-    position?: number
-  } = await c.req
+  const body = await c.req
     .json<{
-      name?: string
-      sql_content?: string
-      database_id?: string | null
-      position?: number
+      name?: unknown
+      sql_content?: unknown
+      database_id?: unknown
+      position?: unknown
     }>()
-    .catch(() => ({}))
+    .catch(() => ({}) as Record<string, unknown>)
 
   const updates: string[] = ['updated_at = ?1']
   const bindings: unknown[] = [now()]
   let idx = 2
 
   if (body.name !== undefined) {
+    if (typeof body.name !== 'string') return c.json({ error: 'name must be a string' }, 400)
+    if (body.name.trim().length > 200) return c.json({ error: 'name too long (max 200 chars)' }, 400)
     updates.push(`name = ?${idx}`)
     bindings.push(body.name.trim() || 'Untitled')
     idx++
   }
   if (body.sql_content !== undefined) {
+    if (typeof body.sql_content !== 'string') return c.json({ error: 'sql_content must be a string' }, 400)
     if (body.sql_content.length > MAX_CONTENT_SIZE) {
       return c.json({ error: 'Content too large (max 512KB)' }, 400)
     }
@@ -131,12 +135,16 @@ notebooks.patch('/:id', async (c) => {
     idx++
   }
   if ('database_id' in body) {
-    if (!(await canUseDatabase(c, body.database_id ?? null))) return c.json({ error: DATABASE_DENIED }, 403)
+    const dbId = (body.database_id as string | null | undefined) ?? null
+    if (!(await canUseDatabase(c, dbId))) return c.json({ error: DATABASE_DENIED }, 403)
     updates.push(`database_id = ?${idx}`)
-    bindings.push(body.database_id ?? null)
+    bindings.push(dbId)
     idx++
   }
   if (body.position !== undefined) {
+    if (typeof body.position !== 'number' || !Number.isInteger(body.position) || body.position < 0) {
+      return c.json({ error: 'position must be a non-negative integer' }, 400)
+    }
     updates.push(`position = ?${idx}`)
     bindings.push(body.position)
     idx++
@@ -144,8 +152,8 @@ notebooks.patch('/:id', async (c) => {
 
   if (updates.length === 1) return c.json({ error: 'No fields to update' }, 400)
 
-  bindings.push(notebookId)
-  await c.env.DB.prepare(`UPDATE ${T.notebooks} SET ${updates.join(', ')} WHERE id = ?${idx}`)
+  bindings.push(notebookId, userId)
+  await c.env.DB.prepare(`UPDATE ${T.notebooks} SET ${updates.join(', ')} WHERE id = ?${idx} AND user_id = ?${idx + 1}`)
     .bind(...bindings)
     .run()
 

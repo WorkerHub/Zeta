@@ -102,15 +102,16 @@ describe('runMigrations', () => {
     expect(ledgerRows(sqlite)).toEqual(['schema_v1', 'schema_v2', 'schema_v3'])
   })
 
-  it('records a migration only after its SQL succeeded', async () => {
+  it('records a migration only after its SQL succeeded and rolls back partial DDL atomically', async () => {
     const { db, sqlite } = sqliteD1()
     const env: Envish = fakeEnv({ DB: db, TABLE_PREFIX: '' })
-    // A migration that creates one table and then fails must not be recorded, so a fixed rerun
-    // replays it as a whole.
+    // A multi-statement migration that alters/creates and then fails must roll back completely
+    // (not leave partial columns or tables behind) and stay unrecorded.
     await expect(
       runMigrations(env, [{ name: 'schema_v1', sql: 'CREATE TABLE IF NOT EXISTS one (id TEXT);\nBROKEN SQL' }])
     ).rejects.toThrow(/schema_v1 failed and was not recorded/)
     expect(ledgerRows(sqlite)).toEqual([])
+    expect(tableNames(sqlite)).not.toContain('one')
   })
 
   it('rolls back an atomic migration entirely when a statement fails, recording nothing', async () => {

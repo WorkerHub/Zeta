@@ -24,13 +24,25 @@ export function isSafeJarFilename(filename: string): boolean {
   return true
 }
 
-// 生成一个不可猜的 R2 对象键：uploads/<uuid>-<safe-basename>。调用方保证 filename 已通过校验。
-export function makeJarKey(filename: string): string {
-  return `${UPLOAD_KEY_PREFIX}${uuid()}-${filename}`
+// 生成一个不可猜的 R2 对象键：uploads/<userId>/<uuid>-<safe-basename>（未传 userId 时保持 uploads/<uuid>-<safe-basename>）。
+// 调用方保证 filename 已通过校验。
+export function makeJarKey(filename: string, userId?: string): string {
+  const scope = userId ? `${userId}/` : ''
+  return `${UPLOAD_KEY_PREFIX}${scope}${uuid()}-${filename}`
 }
 
-export function isValidJarKey(key: string): boolean {
-  return key.startsWith(UPLOAD_KEY_PREFIX) && key.length > UPLOAD_KEY_PREFIX.length
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
+export function isValidJarKey(key: string, userId?: string): boolean {
+  if (key.includes('..') || key.includes('\\') || hasControlChar(key)) return false
+  const prefix = userId ? `${UPLOAD_KEY_PREFIX}${userId}/` : UPLOAD_KEY_PREFIX
+  return key.startsWith(prefix) && key.length > prefix.length
 }
 
 export function validateSha256(value: unknown): value is string {
@@ -75,7 +87,7 @@ export async function findReusableUpload(env: Env, userId: string, sha256: strin
 export async function insertJarUpload(
   env: Env,
   input: { userId: string; key: string; filename: string; sizeBytes: number; sha256: string }
-): Promise<SparkJarUploadRow> {
+): Promise<SparkJarUploadRow | null> {
   const T = tables(env)
   const id = uuid()
   const ts = now()
@@ -90,8 +102,7 @@ export async function insertJarUpload(
   const row = await env.DB.prepare(`SELECT * FROM ${T.spark_jar_uploads} WHERE key = ?1 AND user_id = ?2`)
     .bind(input.key, input.userId)
     .first<SparkJarUploadRow>()
-  if (!row) throw new Error('jar upload registration failed')
-  return row
+  return row ?? null
 }
 
 // 清理已过 7 天保留期的上传：先删 R2 对象，再删登记行（带 expires_at 守卫，重试安全，只删
@@ -116,7 +127,8 @@ export async function signJarUrl(
   env: Env,
   method: 'PUT' | 'GET',
   key: string,
-  expiresInSeconds: number
+  expiresInSeconds: number,
+  contentLength?: number
 ): Promise<string | null> {
-  return signR2Url(env, { method, key, expiresInSeconds })
+  return signR2Url(env, { method, key, expiresInSeconds, contentLength })
 }

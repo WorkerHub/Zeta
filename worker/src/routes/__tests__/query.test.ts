@@ -252,6 +252,25 @@ describe('application database as a query target (ALLOW_APP_DB_AS_TARGET)', () =
     for (const call of fetchMock.mock.calls) expect(String(call[0])).toContain(`/d1/database/${APP_DB}/query`)
   })
 
+  it('blocks non-admin members from reading internal tables or sqlite_master on the application database', async () => {
+    const env = appDbEnv({}, 'read')
+    const headers = await bearer(env, 'u1', 'member')
+    for (const sql of [
+      'SELECT * FROM users',
+      'SELECT * FROM "users"',
+      'SELECT * FROM sqlite_master',
+      'SELECT connection_secret FROM d1_databases',
+    ]) {
+      const fetchMock = vi.fn()
+      vi.stubGlobal('fetch', fetchMock)
+      const { single, batch } = await runStatement(env, sql, headers)
+      expect(single.status, sql).toBe(403)
+      expect(batch.status, sql).toBe(200)
+      expect(batch.error, sql).toBeTruthy()
+      expect(fetchMock, sql).not.toHaveBeenCalled()
+    }
+  })
+
   it('rejects destructive statements for everyone on the application database', async () => {
     for (const [role, stored] of [
       ['admin', 'read'],

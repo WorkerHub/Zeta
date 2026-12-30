@@ -66,4 +66,10 @@ describe('normalizePostgresUrl', () => {
     const r = normalizePostgresUrl(`postgres://u:p@h/${'a'.repeat(5000)}`)
     expect(!r.ok && r.error).toContain('too long')
   })
+
+  it('rejects malformed percent-encoding and dangerous options GUC overrides without throwing', () => {
+    expect(normalizePostgresUrl('postgres://u:p@h/%E0').ok).toBe(false)
+    expect(normalizePostgresUrl(`${base}?options=-c%20statement_timeout%3D0`).ok).toBe(false)
+    expect(normalizePostgresUrl(`${base}?options=-c%20application_name%3Dzeta-cancel`).ok).toBe(false)
+  })
 })

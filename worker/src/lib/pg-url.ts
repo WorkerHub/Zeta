@@ -55,12 +55,30 @@ export function normalizePostgresUrl(input: string): PostgresUrlResult {
   if (!parsed.username) return { ok: false, error: 'The connection string is missing a username.' }
 
   const kept = [...parsed.searchParams].filter(([key]) => ALLOWED_PARAMS.has(key))
+  // Reject startup `options` that attempt to override Zeta's cancellation marker or timeout guards.
+  for (const [key, value] of kept) {
+    if (key === 'options' && /\b(?:statement_timeout|lock_timeout|application_name)\b/i.test(value)) {
+      return {
+        ok: false,
+        error: 'The options parameter cannot override statement_timeout, lock_timeout, or application_name.',
+      }
+    }
+  }
   parsed.search = ''
   for (const key of REMOVED_PARAMS) parsed.searchParams.delete(key)
   for (const [key, value] of kept) parsed.searchParams.set(key, value)
   // Public-CA servers only: TLS is always on, the platform trust store always verifies.
   parsed.searchParams.set('sslmode', 'require')
 
-  const database = decodeURIComponent(parsed.pathname.replace(/^\//, '')) || parsed.username
+  let decodedPath: string
+  try {
+    decodedPath = decodeURIComponent(parsed.pathname.replace(/^\//, ''))
+  } catch {
+    return {
+      ok: false,
+      error: 'That is not a valid connection URL. Paste the postgres:// URL from your provider.',
+    }
+  }
+  const database = decodedPath || parsed.username
   return { ok: true, url: parsed.toString(), host: parsed.hostname, database }
 }

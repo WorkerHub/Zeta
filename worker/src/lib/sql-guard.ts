@@ -15,6 +15,7 @@ export interface Token {
   type: 'word' | 'quoted' | 'punct'
   value: string
   start: number // offset in the source SQL
+  end: number // offset just past the token in the source SQL
 }
 
 // PostgreSQL dollar-quoted string: $$…$$ or $tag$…$tag$. Sticky so the scan stays linear.
@@ -50,9 +51,12 @@ function dollarQuoteEnd(sql: string, start: number): number | null {
 // false since 2.0, so \' does not close a string there either) but none of MySQL's comment forms, and
 // it has no bracket quoting: `[` is an ordinary character, so it must stay visible to the tokenizer
 // — otherwise an unterminated `[` could hide a `;` from the multi-statement check.
-function scan(sql: string, dialect: SqlDialect): { tokens: Token[]; openComment: boolean; executableComment: boolean } {
+function scan(
+  sql: string,
+  dialect: SqlDialect
+): { tokens: Token[]; openComment: boolean; openCommentDepth: number; executableComment: boolean } {
   const tokens: Token[] = []
-  let openComment = false
+  let openCommentDepth = 0
   let executableComment = false
   const n = sql.length
   let i = 0
@@ -63,19 +67,53 @@ function scan(sql: string, dialect: SqlDialect): { tokens: Token[]; openComment:
     const dollarEnd = dialect === 'postgres' && ch === '$' ? dollarQuoteEnd(sql, i) : null
     if (dollarEnd !== null) {
       i = dollarEnd
-      tokens.push({ type: 'quoted', value: '', start })
+      tokens.push({ type: 'quoted', value: '', start, end: i })
     } else if (/\s/.test(ch)) {
       i++
-    } else if (ch === '-' && sql[i + 1] === '-') {
+    } else if (
+      ch === '-' &&
+      sql[i + 1] === '-' &&
+      (dialect !== 'mysql' || i + 2 >= n || sql.charCodeAt(i + 2) <= 0x20 || /\s/.test(sql[i + 2]!))
+    ) {
+      // MySQL/TiDB only treat `--` as a line comment when followed by whitespace/control or EOF;
+      // `--1` is unary negation `-(-1)` and must stay visible as punctuation tokens.
       while (i < n && sql[i] !== '\n') i++
     } else if (dialect === 'mysql' && ch === '#') {
       while (i < n && sql[i] !== '\n') i++
     } else if (ch === '/' && sql[i + 1] === '*') {
-      // MySQL executes the body of `/*! … */`; `/*+ … */` is a plain optimizer hint and is dropped.
-      if (dialect === 'mysql' && sql[i + 2] === '!') executableComment = true
-      const end = sql.indexOf('*/', i + 2)
-      if (end === -1) openComment = true
-      i = end === -1 ? n : end + 2
+      // MySQL executes `/*! … */`, TiDB executes `/*T! … */`, MariaDB executes `/*M! … */`;
+      // `/*+ … */` is a plain optimizer hint and is dropped.
+      if (dialect === 'mysql' && (sql[i + 2] === '!' || (/[A-Za-z]/.test(sql[i + 2] ?? '') && sql[i + 3] === '!'))) {
+        executableComment = true
+      }
+      if (dialect === 'postgres') {
+        // PostgreSQL implements SQL-standard nested block comments (`/* /* */ still comment */`).
+        let depth = 1
+        i += 2
+        while (i < n && depth > 0) {
+          if (sql[i] === '/' && sql[i + 1] === '*') {
+            depth++
+            i += 2
+          } else if (sql[i] === '*' && sql[i + 1] === '/') {
+            depth--
+            i += 2
+          } else {
+            i++
+          }
+        }
+        if (depth > 0) openCommentDepth = depth
+      } else {
+        const end = sql.indexOf('*/', i + 2)
+        if (end === -1) openCommentDepth = 1
+        i = end === -1 ? n : end + 2
+      }
+    } else if (dialect === 'spark' && (ch === 'r' || ch === 'R') && (sql[i + 1] === "'" || sql[i + 1] === '"')) {
+      // Spark raw string literals (`r'…'`, `R"…"`): backslashes are literal and never escape the closing quote.
+      const quote = sql[i + 1]!
+      i += 2
+      while (i < n && sql[i] !== quote) i++
+      if (i < n) i++
+      tokens.push({ type: 'quoted', value: '', start, end: i })
     } else if ((dialect === 'mysql' || dialect === 'spark') && ch !== '`' && (ch === "'" || ch === '"')) {
       i++
       while (i < n) {
@@ -86,8 +124,8 @@ function scan(sql: string, dialect: SqlDialect): { tokens: Token[]; openComment:
           else break
         } else i++
       }
-      i++
-      tokens.push({ type: 'quoted', value: '', start })
+      if (i < n) i++
+      tokens.push({ type: 'quoted', value: '', start, end: Math.min(i, n) })
     } else if (dialect === 'postgres' && (ch === 'e' || ch === 'E') && sql[i + 1] === "'") {
       i += 2
       while (i < n) {
@@ -101,7 +139,7 @@ function scan(sql: string, dialect: SqlDialect): { tokens: Token[]; openComment:
           }
         } else i++
       }
-      tokens.push({ type: 'quoted', value: '', start })
+      tokens.push({ type: 'quoted', value: '', start, end: Math.min(i, n) })
     } else if (ch === "'" || ch === '"' || ch === '`') {
       i++
       while (i < n) {
@@ -110,24 +148,43 @@ function scan(sql: string, dialect: SqlDialect): { tokens: Token[]; openComment:
           else break
         } else i++
       }
-      i++
-      tokens.push({ type: 'quoted', value: '', start })
-    } else if (ch === '[' && dialect !== 'mysql' && dialect !== 'spark') {
-      // SQLite (and T-SQL) bracket quoting; MySQL and Spark have no such form, so a `[` there must
-      // stay visible to the tokenizer — otherwise an unterminated `[` could hide a `;` from the
-      // multi-statement check.
+      if (i < n) i++
+      tokens.push({ type: 'quoted', value: '', start, end: Math.min(i, n) })
+    } else if (ch === '[' && dialect === 'sqlite') {
+      // SQLite (and T-SQL) bracket quoting; PostgreSQL uses `[` for array/JSONB subscripts and
+      // MySQL/Spark have no bracket quoting, so `[` must stay visible as punctuation outside SQLite.
       const end = sql.indexOf(']', i + 1)
       i = end === -1 ? n : end + 1
-      tokens.push({ type: 'quoted', value: '', start })
+      tokens.push({ type: 'quoted', value: '', start, end: i })
     } else if (/[A-Za-z0-9_$\u0080-\uffff]/.test(ch)) {
       while (i < n && /[A-Za-z0-9_$\u0080-\uffff]/.test(sql[i]!)) i++
-      tokens.push({ type: 'word', value: sql.slice(start, i).toLowerCase(), start })
+      tokens.push({ type: 'word', value: sql.slice(start, i).toLowerCase(), start, end: i })
     } else {
-      tokens.push({ type: 'punct', value: ch, start })
+      tokens.push({ type: 'punct', value: ch, start, end: i + 1 })
       i++
     }
   }
-  return { tokens, openComment, executableComment }
+  return { tokens, openComment: openCommentDepth > 0, openCommentDepth, executableComment }
+}
+
+// Decodes a quoted token's inner content (lowercased) for targeted pattern checks without making
+// quoted tokens visible as ordinary `word` tokens to statement classifiers or app-db-guard.
+function unquoteToken(sql: string, token: Token): string {
+  const raw = sql.slice(token.start, token.end)
+  if (
+    (raw.startsWith("r'") || raw.startsWith("R'") || raw.startsWith('r"') || raw.startsWith('R"')) &&
+    raw.length >= 2
+  ) {
+    const quote = raw[1]!
+    const inner = raw.endsWith(quote) && raw.length >= 3 ? raw.slice(2, -1) : raw.slice(2)
+    return inner.toLowerCase()
+  }
+  const quote = raw[0]
+  if (quote === '`' || quote === '"' || quote === "'") {
+    const inner = raw.endsWith(quote) && raw.length >= 2 ? raw.slice(1, -1) : raw.slice(1)
+    return inner.replaceAll(`${quote}${quote}`, quote).toLowerCase()
+  }
+  return raw.toLowerCase()
 }
 
 // Exported for the app-DB guardrail (lib/app-db-guard.ts), which reuses the same tokens so the
@@ -190,7 +247,45 @@ const MYSQL_FORBIDDEN_KEYWORDS = new Set([
   'savepoint',
   'set',
   'handler',
+  'xa',
+  'reset',
+  'admin',
 ])
+
+const POSTGRES_FORBIDDEN_KEYWORDS = new Set([
+  'do',
+  'call',
+  'prepare',
+  'execute',
+  'deallocate',
+  'set',
+  'reset',
+  'grant',
+  'revoke',
+  'listen',
+  'notify',
+])
+
+function mysqlForbiddenPattern(tokens: Token[]): boolean {
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]!
+    const next = tokens[i + 1]
+    // `INTO OUTFILE` / `INTO DUMPFILE` anywhere (including inside parenthesised `(SELECT 1 INTO OUTFILE …)`).
+    if (
+      t.type === 'word' &&
+      t.value === 'into' &&
+      next?.type === 'word' &&
+      (next.value === 'outfile' || next.value === 'dumpfile')
+    ) {
+      return true
+    }
+    // `:=` assigns user variables (`@x := 1`) in the shared TiDB session.
+    if (t.type === 'punct' && t.value === ':' && next?.type === 'punct' && next.value === '=') {
+      return true
+    }
+  }
+  return false
+}
 
 // `SHOW` variants that leak other sessions' SQL or the server's grants to any member with read
 // access. Everything else SHOW returns (`TABLES`, `CREATE`, `INDEX`, `VARIABLES`, `COLUMNS`, …) is
@@ -307,10 +402,11 @@ function hasMySqlTopLevelLock(tokens: Token[]): boolean {
 // nothing else about the dialect changes — reading `pg_stat_activity` stays an ordinary read.
 const POSTGRES_FORBIDDEN_FUNCTIONS = new Set(['pg_cancel_backend', 'pg_terminate_backend'])
 
-function postgresForbiddenPattern(tokens: Token[]): boolean {
+function postgresForbiddenPattern(sql: string, tokens: Token[]): boolean {
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i]!
-    if (t.type !== 'word' || !POSTGRES_FORBIDDEN_FUNCTIONS.has(t.value)) continue
+    const name = t.type === 'word' ? t.value : t.type === 'quoted' && sql[t.start] === '"' ? unquoteToken(sql, t) : null
+    if (!name || !POSTGRES_FORBIDDEN_FUNCTIONS.has(name)) continue
     const next = tokens[i + 1]
     if (next?.type === 'punct' && next.value === '(') return true
   }
@@ -337,7 +433,25 @@ const SPARK_FORBIDDEN_KEYWORDS = new Set([
 // Spark names a file on the cluster as `<source>.<quoted path>` — the docs' parquet.`/data/x` form,
 // csv.'/data/x.csv', and the same after a qualified table name (a.parquet.`/x`) — and a quoted path
 // after FROM or LOCATION does the same. All of them read the cluster's filesystem.
-const SPARK_FILE_SOURCES = new Set(['parquet', 'csv', 'json', 'orc', 'text', 'avro', 'binaryfile', 'delta', 'file'])
+const SPARK_FILE_SOURCES = new Set([
+  'parquet',
+  'csv',
+  'json',
+  'orc',
+  'text',
+  'avro',
+  'binaryfile',
+  'delta',
+  'file',
+  'libsvm',
+  'jdbc',
+  'hive',
+  'kafka',
+  'socket',
+  'rate',
+])
+
+const SPARK_FORBIDDEN_OPTIONS = new Set(['path', 'paths', 'basepath'])
 
 // True when these words appear in order, next to each other, at parenthesis depth 0. Quoted tokens and
 // nested parentheses are skipped, so `INSERT OVERWRITE [LOCAL] DIRECTORY` matches while
@@ -374,24 +488,42 @@ function isStringLiteral(sql: string, token: Token | undefined): boolean {
 function sparkForbiddenPattern(sql: string, tokens: Token[]): boolean {
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i]!
-    if (t.type !== 'word') continue
     const next = tokens[i + 1]
-    // `FROM '/path'`, `LOCATION 's3://…'`: a quoted path where a relation belongs.
-    if ((t.value === 'from' || t.value === 'location') && isStringLiteral(sql, next)) return true
-    if (SPARK_FILE_SOURCES.has(t.value)) {
-      // A file source with a quoted path: `parquet.`/data/x``, `csv.'/data/x.csv'`. Any position counts
-      // — a bare `SELECT text.`/x`` reads the cluster's files too, and so does the qualified
-      // `a.parquet.`/x`` — so the source word itself is the whole test, whatever precedes it.
-      if (next?.type === 'punct' && next.value === '.' && tokens[i + 2]?.type === 'quoted') return true
+    if (t.type === 'word') {
+      // `FROM '/path'`, `LOCATION 's3://…'`: a quoted path where a relation belongs.
+      if ((t.value === 'from' || t.value === 'location') && isStringLiteral(sql, next)) return true
+      // `TRANSFORM(...) USING 'script'`, `MAP ... USING 'script'`, `REDUCE ... USING 'script'`:
+      // any `USING <string_literal>` invokes an external script on Spark workers (valid `JOIN … USING (col)`
+      // takes `(` and `CREATE TABLE … USING parquet` takes a word, never a string literal).
+      if (t.value === 'using' && isStringLiteral(sql, next)) return true
+      if (
+        t.value === 'transform' &&
+        next?.type === 'punct' &&
+        next.value === '(' &&
+        hasTopLevelWord(tokens, i, 'using')
+      ) {
+        return true
+      }
+      // `CREATE TABLE t USING text OPTIONS (path '/etc/passwd')`: binds a cluster path via OPTIONS.
+      if (t.value === 'options' && next?.type === 'punct' && next.value === '(') {
+        const close = skipBalanced(tokens, i + 1) - 1
+        for (let j = i + 2; j < close; j++) {
+          const opt = tokens[j]!
+          const key = opt.type === 'word' ? opt.value : opt.type === 'quoted' ? unquoteToken(sql, opt) : null
+          if (key && SPARK_FORBIDDEN_OPTIONS.has(key)) return true
+        }
+      }
     }
-    // `SELECT TRANSFORM(a, b) USING 'script'`: the script runs on the worker itself.
-    if (
-      t.value === 'transform' &&
-      next?.type === 'punct' &&
-      next.value === '(' &&
-      hasTopLevelWord(tokens, i, 'using')
-    ) {
-      return true
+    // A file source with a quoted path: `parquet.`/data/x``, `` `text`.`/etc/passwd` ``, `csv.'/data/x.csv'`,
+    // or a full DataSource class name with a path/URI like `org.apache.spark...text.`/etc/passwd``.
+    if (t.type === 'word' || (t.type === 'quoted' && sql[t.start] === '`')) {
+      const sourceName = t.type === 'word' ? t.value : unquoteToken(sql, t)
+      const rhs = tokens[i + 2]
+      if (next?.type === 'punct' && next.value === '.' && rhs?.type === 'quoted') {
+        if (SPARK_FILE_SOURCES.has(sourceName)) return true
+        const target = unquoteToken(sql, rhs)
+        if (target.includes('/') || target.includes(':')) return true
+      }
     }
   }
   return false
@@ -401,6 +533,8 @@ function sparkForbiddenPattern(sql: string, tokens: Token[]): boolean {
 // it explains (`EXPLAIN ANALYZE DELETE …` deletes). Both the `EXPLAIN ANALYZE …` and the
 // `EXPLAIN (ANALYZE, …) …` forms are handled; anything unparseable fails closed as a write.
 function classifyExplain(tokens: Token[], dialect: SqlDialect): SqlClass {
+  // MySQL/TiDB `EXPLAIN FOR CONNECTION <id>` / `DESC FOR CONNECTION <id>` leaks other sessions' plans.
+  if (dialect === 'mysql' && hasTopLevelSequence(tokens, ['for', 'connection'])) return 'forbidden'
   let i = 1
   let analyzed = false
   const next = tokens[i]
@@ -437,12 +571,17 @@ function classifyStatement(tokens: Token[], dialect: SqlDialect): SqlClass {
   if (first?.type !== 'word') return 'write'
 
   if (dialect === 'mysql' && MYSQL_FORBIDDEN_KEYWORDS.has(first.value)) return 'forbidden'
+  if (dialect === 'postgres' && POSTGRES_FORBIDDEN_KEYWORDS.has(first.value)) return 'forbidden'
   if (dialect === 'spark' && SPARK_FORBIDDEN_KEYWORDS.has(first.value)) return 'forbidden'
 
   switch (first.value) {
     case 'select':
       // PostgreSQL's `SELECT … INTO new_table` creates (and fills) a table: a write, not a read.
       if (dialect === 'postgres' && hasTopLevelWord(tokens, 1, 'into')) return 'write'
+      // Row-locking reads (`FOR UPDATE` / `FOR SHARE` / `LOCK IN SHARE MODE`) acquire locks and
+      // bypass `limitReadSql`; require write permission rather than allowing read-only users to lock rows.
+      if (dialect === 'postgres' && hasTopLevelLock(tokens)) return 'write'
+      if (dialect === 'mysql' && hasMySqlTopLevelLock(tokens)) return 'write'
       // MySQL/PostgreSQL `SELECT … INTO OUTFILE/DUMPFILE` writes a server-side file.
       if (dialect === 'mysql' && (hasTopLevelWord(tokens, 1, 'outfile') || hasTopLevelWord(tokens, 1, 'dumpfile'))) {
         return 'forbidden'
@@ -467,9 +606,12 @@ function classifyStatement(tokens: Token[], dialect: SqlDialect): SqlClass {
 
     case 'describe':
     case 'desc':
-      // MySQL and Spark introspection (`DESCRIBE t`, `DESC t`, `DESCRIBE QUERY …`) is a read;
+      // MySQL/TiDB `DESC`/`DESCRIBE` is a parser synonym for `EXPLAIN`, including `DESC ANALYZE <DML>`
+      // (which executes the inner statement) and `DESC FOR CONNECTION <id>`.
+      if (dialect === 'mysql') return classifyExplain(tokens, dialect)
+      // Spark introspection (`DESCRIBE t`, `DESC t`, `DESCRIBE QUERY …`) is a read;
       // nowhere else is it SQL we run.
-      return dialect === 'mysql' || dialect === 'spark' ? 'read' : 'write'
+      return dialect === 'spark' ? 'read' : 'write'
 
     case 'use':
       // `USE` switches the session's default schema. The B ruling allows it on MySQL — a session
@@ -509,7 +651,17 @@ function classifyStatement(tokens: Token[], dialect: SqlDialect): SqlClass {
       return 'destructive'
 
     case 'alter':
+      if (dialect === 'postgres' && tokens[1]?.type === 'word' && tokens[1]!.value === 'system') return 'forbidden'
+      if (dialect === 'mysql' && (tokens[1]?.value === 'user' || tokens[1]?.value === 'role')) return 'forbidden'
       return tokens.some((t) => t.type === 'word' && t.value === 'drop') ? 'destructive' : 'write'
+
+    case 'rename':
+      if (dialect === 'mysql' && tokens[1]?.value === 'user') return 'forbidden'
+      return 'write'
+
+    case 'replace':
+      if (dialect === 'spark' && hasTopLevelWord(tokens, 1, 'table')) return 'destructive'
+      return 'write'
 
     case 'create':
       // MySQL's `CREATE USER`/`CREATE ROLE` grants access to the server itself, not a table.
@@ -518,7 +670,12 @@ function classifyStatement(tokens: Token[], dialect: SqlDialect): SqlClass {
         // `CREATE FUNCTION` loads arbitrary JVM code, a temporary view lands in the shared session's
         // namespace, and `CREATE OR REPLACE TABLE` replaces a table together with its data.
         if (hasTopLevelWord(tokens, 1, 'function')) return 'forbidden'
-        if (hasTopLevelWord(tokens, 1, 'temporary') && hasTopLevelWord(tokens, 1, 'view')) return 'forbidden'
+        if (
+          (hasTopLevelWord(tokens, 1, 'temporary') || hasTopLevelWord(tokens, 1, 'temp')) &&
+          hasTopLevelWord(tokens, 1, 'view')
+        ) {
+          return 'forbidden'
+        }
         if (hasTopLevelWord(tokens, 1, 'replace') && hasTopLevelWord(tokens, 1, 'table')) return 'destructive'
       }
       return 'write'
@@ -530,13 +687,14 @@ function classifyStatement(tokens: Token[], dialect: SqlDialect): SqlClass {
 
 export function classifySql(sql: string, dialect: SqlDialect = 'sqlite'): SqlClass {
   const { tokens: all, executableComment } = scan(sql, dialect)
-  // MySQL executes `/*! … */`; a statement carrying one is refused outright rather than partial.
+  // MySQL/TiDB executes `/*! … */` and `/*T! … */`; a statement carrying one is refused outright.
   if (dialect === 'mysql' && executableComment) return 'forbidden'
+  if (dialect === 'mysql' && mysqlForbiddenPattern(all)) return 'forbidden'
   // Spark's file sources and TRANSFORM … USING can sit in a CTE body or a subquery, so they are
   // checked over the whole token stream before the statement's first word decides the rest.
   if (dialect === 'spark' && sparkForbiddenPattern(sql, all)) return 'forbidden'
   // Ending another session's statement is refused on PostgreSQL wherever the call hides.
-  if (dialect === 'postgres' && postgresForbiddenPattern(all)) return 'forbidden'
+  if (dialect === 'postgres' && postgresForbiddenPattern(sql, all)) return 'forbidden'
   const statements: Token[][] = [[]]
   for (const t of all) {
     if (t.type === 'punct' && t.value === ';') statements.push([])
@@ -596,9 +754,10 @@ export function limitReadSql(sql: string, maxRows: number, dialect: SqlDialect =
   // A single statement can only have a `;` at its end: drop it so the statement fits in parentheses
   const semicolon = tokens.find((t) => t.type === 'punct' && t.value === ';')
   let body = semicolon ? sql.slice(0, semicolon.start) : sql
-  // Close a trailing /* comment, and end a trailing -- comment with the newline, so neither can
+  // Close any trailing /* comment(s), and end a trailing -- comment with the newline, so neither can
   // swallow the closing parenthesis
-  if (scan(body, dialect).openComment) body += '*/'
+  const bodyScan = scan(body, dialect)
+  if (bodyScan.openCommentDepth > 0) body += '*/'.repeat(bodyScan.openCommentDepth)
   // PostgreSQL before 16 and every MySQL require an alias on a FROM subquery.
   const alias = dialect === 'sqlite' ? '' : ' AS zeta_limit'
   return `SELECT * FROM (\n${body}\n)${alias} LIMIT ${maxRows + 1}`

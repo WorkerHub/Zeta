@@ -50,13 +50,13 @@ export interface PackedRun {
 // Serialises a run's results within the byte budget: rows are kept in order until the budget runs
 // out, and every statement that lost rows gets `stored_rows`.
 export function packRunResults(statements: RunStatement[], budget = MAX_STORED_RESULT_BYTES): PackedRun {
-  const skeleton = (sqlLength: number) =>
+  const skeleton = (sqlLength: number, errorLength = MAX_STORED_ERROR) =>
     statements.map((s) => {
       const entry: RunStatement = { sql: s.sql.slice(0, sqlLength), results: [], duration_ms: s.duration_ms }
       if (s.changes !== undefined) entry.changes = s.changes
       if (s.truncated) entry.truncated = true
       if (s.cancelled) entry.cancelled = true
-      if (s.error !== undefined) entry.error = s.error.slice(0, MAX_STORED_ERROR)
+      if (s.error !== undefined) entry.error = s.error.slice(0, errorLength)
       return entry
     })
   let packed = skeleton(MAX_STORED_SQL)
@@ -65,6 +65,17 @@ export function packRunResults(statements: RunStatement[], budget = MAX_STORED_R
   let used = byteLength(JSON.stringify(packed)) + markerBytes
   if (used > budget) {
     packed = skeleton(MIN_STORED_SQL)
+    used = byteLength(JSON.stringify(packed)) + markerBytes
+  }
+  // Progressively shrink SQL and error lengths if multi-byte UTF-8 / many statements still exceed budget.
+  for (const [sqlLen, errLen] of [
+    [200, 500],
+    [80, 200],
+    [32, 80],
+    [0, 32],
+  ] as const) {
+    if (used <= budget) break
+    packed = skeleton(sqlLen, errLen)
     used = byteLength(JSON.stringify(packed)) + markerBytes
   }
 

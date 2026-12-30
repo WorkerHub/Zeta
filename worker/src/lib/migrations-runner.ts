@@ -62,7 +62,7 @@ async function detectSchemaConflict(
     detectExistingTableFamily(env.DB),
     detectExistingMigrationLedgers(env.DB),
   ])
-  const ledgerFor = (p: string) => ledgers.find((ledger) => ledger.prefix === p)
+  const ledgerFor = (p: string) => ledgers.find((ledger) => ledger.prefix.toLowerCase() === p.toLowerCase())
 
   // 1. A Zeta business-table family under another prefix (the primary signal, unchanged from the
   //    pre-ledger guard): e.g. a deployment that used TABLE_PREFIX=ZETA losing the variable would
@@ -113,7 +113,44 @@ async function detectSchemaConflict(
   return null
 }
 
-// Placeholder for a string literal while the SQL is collapsed onto one line: a private-use
+// Splits migration SQL into individual statements on top-level `;` while respecting SQL string
+// literals ('…' with '' escapes), double-quoted identifiers, and `--` / `/* */` comments.
+function splitMigrationSql(sql: string): string[] {
+  const statements: string[] = []
+  let start = 0
+  let i = 0
+  const n = sql.length
+  while (i < n) {
+    const ch = sql[i]!
+    if (ch === '-' && sql[i + 1] === '-') {
+      while (i < n && sql[i] !== '\n') i++
+    } else if (ch === '/' && sql[i + 1] === '*') {
+      const end = sql.indexOf('*/', i + 2)
+      i = end === -1 ? n : end + 2
+    } else if (ch === "'" || ch === '"') {
+      i++
+      while (i < n) {
+        if (sql[i] === ch) {
+          if (sql[i + 1] === ch) i += 2
+          else {
+            i++
+            break
+          }
+        } else i++
+      }
+    } else if (ch === ';') {
+      const stmt = toSingleLine(sql.slice(start, i))
+      if (stmt.length > 0) statements.push(stmt)
+      start = i + 1
+      i++
+    } else {
+      i++
+    }
+  }
+  const tail = toSingleLine(sql.slice(start))
+  if (tail.length > 0) statements.push(tail)
+  return statements
+}
 // character, which no migration SQL contains.
 const LITERAL_SENTINEL = '\uE000'
 
@@ -172,23 +209,14 @@ export async function runMigrations(
       continue
     }
     try {
-      if (migration.atomic) {
-        // One D1 batch = one SQL transaction: a failure part-way rolls the whole migration back,
-        // so a rebuild (create → copy → drop → rename) can never leave the table half-swapped.
-        //
-        // Atomic migrations are authored as `[statement, …].join(';\n')` (see lib/migrations.ts),
-        // so `;\n` is the statement separator and must never appear inside a statement body — a
-        // literal `;\n` in a string literal or a multi-statement line would silently truncate here.
-        // Split, trim, drop empties, and run the whole list as one batch.
-        const statements = migration.sql
-          .split(';\n')
-          .map((s) => s.trim())
-          .filter((s) => s.length > 0)
-        await env.DB.batch(statements.map((sql) => env.DB.prepare(sql)))
-      } else {
-        await env.DB.exec(toSingleLine(migration.sql))
-      }
-      await env.DB.prepare(`INSERT INTO ${ledger} (name) VALUES (?1)`).bind(migration.name).run()
+      // One D1 batch = one SQL transaction: every migration's DDL statements and its ledger insert
+      // commit or roll back atomically together, so a mid-migration failure (e.g. second ALTER
+      // TABLE or UNIQUE index build) can never leave a half-applied schema wedged against retries.
+      const statements = splitMigrationSql(migration.sql)
+      await env.DB.batch([
+        ...statements.map((sql) => env.DB.prepare(sql)),
+        env.DB.prepare(`INSERT INTO ${ledger} (name) VALUES (?1)`).bind(migration.name),
+      ])
       results.push({ name: migration.name, status: 'applied' })
     } catch (err) {
       throw new Error(

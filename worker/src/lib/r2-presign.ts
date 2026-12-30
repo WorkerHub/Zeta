@@ -83,6 +83,8 @@ export interface PresignR2Input {
   accessKeyId: string
   secretAccessKey: string
   expiresInSeconds: number
+  /** When set on PUT, binds `content-length` into the SigV4 signature so R2 rejects mismatched sizes. */
+  contentLength?: number
   now?: Date
 }
 
@@ -95,12 +97,20 @@ export async function presignR2Url(input: PresignR2Input): Promise<string> {
   const scope = `${dateStamp}/${region}/${service}/aws4_request`
   const credential = `${input.accessKeyId}/${scope}`
 
+  const headersToSign: Array<[string, string]> = [['host', input.host]]
+  if (input.method === 'PUT' && typeof input.contentLength === 'number' && Number.isInteger(input.contentLength)) {
+    headersToSign.push(['content-length', String(input.contentLength)])
+  }
+  headersToSign.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  const signedHeaders = headersToSign.map(([k]) => k).join(';')
+  const canonicalHeaders = `${headersToSign.map(([k, v]) => `${k}:${v}`).join('\n')}\n`
+
   const query: Record<string, string> = {
     'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
     'X-Amz-Credential': credential,
     'X-Amz-Date': amzDate,
     'X-Amz-Expires': String(input.expiresInSeconds),
-    'X-Amz-SignedHeaders': 'host',
+    'X-Amz-SignedHeaders': signedHeaders,
   }
 
   const canonicalQueryString = Object.entries(query)
@@ -112,8 +122,8 @@ export async function presignR2Url(input: PresignR2Input): Promise<string> {
     input.method,
     canonicalUri(input.bucket, input.key),
     canonicalQueryString,
-    `host:${input.host}\n`,
-    'host',
+    canonicalHeaders,
+    signedHeaders,
     'UNSIGNED-PAYLOAD',
   ].join('\n')
 
@@ -132,7 +142,7 @@ export async function presignR2Url(input: PresignR2Input): Promise<string> {
 // 统一入口：解析配置并签发。返回 null 表示未配置（调用方转 503）。
 export async function signR2Url(
   env: Env,
-  input: { method: 'PUT' | 'GET'; key: string; expiresInSeconds: number }
+  input: { method: 'PUT' | 'GET'; key: string; expiresInSeconds: number; contentLength?: number }
 ): Promise<string | null> {
   if (!r2Configured(env)) return null
   const bucket = r2BucketName(env)
@@ -147,5 +157,6 @@ export async function signR2Url(
     accessKeyId: credentials.accessKeyId,
     secretAccessKey: credentials.secretAccessKey,
     expiresInSeconds: input.expiresInSeconds,
+    contentLength: input.contentLength,
   })
 }

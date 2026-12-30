@@ -59,9 +59,22 @@ app.use('*', securityHeaders)
 // Rejects oversized bodies before any route parses them. The largest legitimate payloads (a 512K
 // notebook, a batch of statements) stay well below this.
 const MAX_BODY_BYTES = 4 * 1024 * 1024
+const MAX_WAKER_BODY_BYTES = 64 * 1024
+const bodyTooLarge = bodyLimit({
+  maxSize: MAX_BODY_BYTES,
+  onError: (c) => c.json({ error: 'Request body too large' }, 413),
+})
+app.use('/api/*', bodyTooLarge)
+app.use('/spark-ui/*', bodyTooLarge)
+app.use('/spark-history/*', bodyTooLarge)
+app.use('/spark-worker/*', bodyTooLarge)
+app.use('/spark-master/*', bodyTooLarge)
 app.use(
-  '/api/*',
-  bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: 'Request body too large' }, 413) })
+  CALLBACK_PATH,
+  bodyLimit({
+    maxSize: MAX_WAKER_BODY_BYTES,
+    onError: (c) => c.json(wakerErrorBody('invalid_request', '请求体过大'), 413),
+  })
 )
 
 // ── API routes ────────────────────────────────────────────────────────────────
@@ -90,8 +103,6 @@ const wakerErrorBody = (code: string, message: string) => ({ ok: false, error: {
 // only then answer 2xx, so a failure is a 5xx the platform retries under the same executionId.
 // Fail-closed per contract: no signing key (or the reserved `false`) → 500 signing_key_missing.
 app.post(CALLBACK_PATH, async (c) => {
-  const rawBody = await c.req.text()
-
   const timestamp = c.req.header(CALLBACK_HEADERS.timestamp) ?? ''
   const executionId = c.req.header(CALLBACK_HEADERS.executionId) ?? ''
   const jobId = c.req.header(CALLBACK_HEADERS.jobId) ?? ''
@@ -111,6 +122,8 @@ app.post(CALLBACK_PATH, async (c) => {
   if (secret === null) {
     return c.json(wakerErrorBody('signing_key_missing', '服务端未配置 WAKER_SIGNING_KEY，无法验签'), 500)
   }
+
+  const rawBody = await c.req.text()
 
   const verification = await verifyWakerSignature({
     secret,

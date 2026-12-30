@@ -180,6 +180,41 @@ describe('jar upload endpoints POST /api/jars/uploads', () => {
     expect(r2.objects.has(key)).toBe(false)
     expect((sqlite.prepare('SELECT COUNT(*) AS n FROM spark_jar_uploads').all() as Array<{ n: number }>)[0]!.n).toBe(0)
   })
+
+  it('scopes keys per user, signs content-length, and deletes oversized objects on 413', async () => {
+    const { env, r2 } = await createEnv()
+    const u1Headers = await bearer(env, 'u1')
+    const u2Headers = await bearer(env, 'u2')
+
+    const upload = await callWorker(
+      env,
+      '/api/jars/uploads',
+      postJson({ filename: 'app.jar', size: 123, sha256: SHA }, { headers: u1Headers })
+    )
+    expect(upload.status).toBe(200)
+    const { key, upload_url } = (await upload.json()) as { key: string; upload_url: string }
+    expect(key.startsWith('uploads/u1/')).toBe(true)
+    expect(upload_url).toContain('X-Amz-SignedHeaders=content-length%3Bhost')
+
+    // u2 cannot claim u1's key
+    r2.objects.set(key, { size: 123 })
+    const steal = await callWorker(
+      env,
+      '/api/jars/uploads/complete',
+      postJson({ key, filename: 'app.jar', size: 123, sha256: SHA }, { headers: u2Headers })
+    )
+    expect(steal.status).toBe(400)
+
+    // Oversized R2 object is deleted on complete 413
+    r2.objects.set(key, { size: MAX_JAR_BYTES + 1 })
+    const tooBig = await callWorker(
+      env,
+      '/api/jars/uploads/complete',
+      postJson({ key, filename: 'app.jar', size: 123, sha256: SHA }, { headers: u1Headers })
+    )
+    expect(tooBig.status).toBe(413)
+    expect(r2.objects.has(key)).toBe(false)
+  })
 })
 
 describe('jar upload endpoint GET /api/jars/uploads', () => {
