@@ -51,18 +51,28 @@ export function normalizeThemeColor(value: string | null | undefined): ThemeColo
 
 export function readStoredThemeColor(): ThemeColor {
   if (typeof localStorage === 'undefined') return DEFAULT_THEME_COLOR
-  return normalizeThemeColor(localStorage.getItem(THEME_COLOR_STORAGE_KEY))
+  try {
+    return normalizeThemeColor(localStorage.getItem(THEME_COLOR_STORAGE_KEY))
+  } catch {
+    return DEFAULT_THEME_COLOR
+  }
 }
 
 export function storeThemeColor(color: ThemeColor): void {
   if (typeof localStorage === 'undefined') return
-  localStorage.setItem(THEME_COLOR_STORAGE_KEY, color)
+  try {
+    localStorage.setItem(THEME_COLOR_STORAGE_KEY, color)
+  } catch {}
 }
 
 /** Whether this browser holds a valid stored preset — the "local has a value" half of the sync decision. */
 export function hasStoredThemeColor(): boolean {
   if (typeof localStorage === 'undefined') return false
-  return isThemeColor(localStorage.getItem(THEME_COLOR_STORAGE_KEY))
+  try {
+    return isThemeColor(localStorage.getItem(THEME_COLOR_STORAGE_KEY))
+  } catch {
+    return false
+  }
 }
 
 /**

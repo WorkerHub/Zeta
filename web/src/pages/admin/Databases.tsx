@@ -517,7 +517,7 @@ export default function AdminDatabases() {
       {/* Delete confirmation (design-system dialog; error surfaces in the page banner) */}
       {deletingDb && (
         <ConfirmDialog
-          title={t('admin_db.confirm_delete').replace('{name}', deletingDb.name)}
+          title={t('admin_db.confirm_delete', { name: deletingDb.name })}
           description={t('admin_db.confirm_delete_desc')}
           confirmLabel={t('common.delete')}
           onCancel={() => setDeletingDb(null)}

@@ -122,7 +122,7 @@ export function SetupCard({
             </p>
           )}
 
-          <button type="button" onClick={onSubmit} className="btn-primary w-full" disabled={submitting}>
+          <button type="submit" className="btn-primary w-full" disabled={submitting}>
             {submitting ? <Loader2 size={14} className="animate-spin" /> : null}
             {submitting ? t('setup.submitting') : t('setup.submit')}
           </button>

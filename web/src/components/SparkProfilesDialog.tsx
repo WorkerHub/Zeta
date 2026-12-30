@@ -168,7 +168,7 @@ export default function SparkProfilesDialog({
       if (selectedProfileId === id) onSelectProfile(null)
       loadInto(null)
     } catch (err) {
-      setDialogError(err instanceof Error ? err.message : t('errors.delete_db_failed'))
+      setDialogError(err instanceof Error ? err.message : t('errors.generic'))
     } finally {
       setDeleting(false)
       setDeletingId(null)

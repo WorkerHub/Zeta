@@ -30,18 +30,34 @@ export default function SecurityPage() {
   const [passkeyLoading, setPasskeyLoading] = useState(false)
   const [passkeyError, setPasskeyError] = useState('')
 
-  // Removing a second factor needs the current password
+  // Removing or enrolling a second factor needs the current password
   const [removal, setRemoval] = useState<{ kind: 'totp' | 'passkey'; id: string } | null>(null)
   const [removalPassword, setRemovalPassword] = useState('')
   const [removalError, setRemovalError] = useState('')
   const [removalLoading, setRemovalLoading] = useState(false)
+  const [enrollAuth, setEnrollAuth] = useState<'totp' | 'passkey' | null>(null)
+  const [enrollPassword, setEnrollPassword] = useState('')
+  const [enrollError, setEnrollError] = useState('')
+  const [enrollLoading, setEnrollLoading] = useState(false)
+  const [loadError, setLoadError] = useState('')
 
   useEffect(() => {
+    let cancelled = false
     profileApi
       .me()
-      .then(setUser)
-      .finally(() => setLoading(false))
-  }, [])
+      .then((u) => {
+        if (!cancelled) setUser(u)
+      })
+      .catch((err) => {
+        if (!cancelled) setLoadError(err instanceof Error ? err.message : t('errors.generic'))
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [t])
 
   // Generate QR code data URL when TOTP URI is available
   useEffect(() => {
@@ -78,16 +94,52 @@ export default function SecurityPage() {
     }
   }
 
-  async function startTotpSetup() {
-    setTotpLoading(true)
-    setTotpError('')
+  function askEnrollment(kind: 'totp' | 'passkey') {
+    setEnrollAuth(kind)
+    setEnrollPassword('')
+    setEnrollError('')
+  }
+
+  async function confirmEnrollmentPassword(e: React.FormEvent) {
+    e.preventDefault()
+    if (!enrollAuth || !enrollPassword) return
+    const kind = enrollAuth
+    const password = enrollPassword
+    setEnrollError('')
+    setEnrollLoading(true)
     try {
-      const res = await profileApi.setupTotp()
-      setTotpSetup(res)
+      if (kind === 'totp') {
+        const res = await profileApi.setupTotp(password)
+        setEnrollAuth(null)
+        setEnrollPassword('')
+        setTotpSetup(res)
+      } else {
+        const options = await profileApi.passkeyRegisterOptions(password)
+        setEnrollAuth(null)
+        setEnrollPassword('')
+        setPasskeyLoading(true)
+        setPasskeyError('')
+        try {
+          const result = await startRegistration({
+            optionsJSON: options as unknown as Parameters<typeof startRegistration>[0]['optionsJSON'],
+          })
+          await profileApi.passkeyRegisterVerify(result)
+          const updated = await profileApi.me()
+          setUser(updated)
+        } catch (err) {
+          if (err instanceof Error && err.name === 'NotAllowedError') {
+            setPasskeyError(t('profile.passkey_cancelled'))
+          } else {
+            setPasskeyError(err instanceof Error ? err.message : t('profile.passkey_failed'))
+          }
+        } finally {
+          setPasskeyLoading(false)
+        }
+      }
     } catch (err) {
-      setTotpError(err instanceof Error ? err.message : t('errors.generic'))
+      setEnrollError(err instanceof Error ? err.message : t('errors.generic'))
     } finally {
-      setTotpLoading(false)
+      setEnrollLoading(false)
     }
   }
 
@@ -132,32 +184,14 @@ export default function SecurityPage() {
   }
 
   function copySecret() {
-    if (totpSetup?.secret) {
-      navigator.clipboard.writeText(totpSetup.secret)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    }
-  }
-
-  async function registerPasskey() {
-    setPasskeyLoading(true)
-    setPasskeyError('')
-    try {
-      const options = await profileApi.passkeyRegisterOptions()
-      const result = await startRegistration({
-        optionsJSON: options as unknown as Parameters<typeof startRegistration>[0]['optionsJSON'],
-      })
-      await profileApi.passkeyRegisterVerify(result)
-      const updated = await profileApi.me()
-      setUser(updated)
-    } catch (err) {
-      if (err instanceof Error && err.name === 'NotAllowedError') {
-        setPasskeyError(t('profile.passkey_cancelled'))
-      } else {
-        setPasskeyError(err instanceof Error ? err.message : t('profile.passkey_failed'))
-      }
-    } finally {
-      setPasskeyLoading(false)
+    if (totpSetup?.secret && navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(totpSetup.secret)
+        .then(() => {
+          setCopied(true)
+          setTimeout(() => setCopied(false), 2000)
+        })
+        .catch(() => {})
     }
   }
 
@@ -167,6 +201,11 @@ export default function SecurityPage() {
 
   return (
     <div className="max-w-2xl mx-auto px-6 py-4 flex flex-col gap-8 pb-12">
+      {loadError && (
+        <div role="alert" className="card p-4 border-danger-200 bg-danger-50 text-body text-danger-700">
+          {loadError}
+        </div>
+      )}
       {/* Change password */}
       <div className="card p-5">
         <h2 className="text-heading text-ink-900 mb-4 flex items-center gap-2">
@@ -250,7 +289,12 @@ export default function SecurityPage() {
         )}
 
         {!totpSetup ? (
-          <button type="button" onClick={startTotpSetup} disabled={totpLoading} className="btn-secondary gap-2">
+          <button
+            type="button"
+            onClick={() => askEnrollment('totp')}
+            disabled={totpLoading}
+            className="btn-secondary gap-2"
+          >
             <Plus size={14} /> {t('profile.totp_add')}
           </button>
         ) : (
@@ -355,14 +399,71 @@ export default function SecurityPage() {
           </ul>
         )}
 
-        <button type="button" onClick={registerPasskey} disabled={passkeyLoading} className="btn-secondary gap-2">
+        <button
+          type="button"
+          onClick={() => askEnrollment('passkey')}
+          disabled={passkeyLoading}
+          className="btn-secondary gap-2"
+        >
           <Plus size={14} /> {passkeyLoading ? t('profile.passkey_waiting') : t('profile.passkey_add')}
         </button>
         {passkeyError && <p className="text-body text-danger-600 mt-2">{passkeyError}</p>}
       </div>
 
+      {enrollAuth && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-(--z-modal) flex items-center justify-center p-4 bg-ink-950/50 backdrop-blur-sm animate-overlay-enter"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setEnrollAuth(null)
+          }}
+        >
+          <form
+            onSubmit={confirmEnrollmentPassword}
+            className="card w-full max-w-sm p-6 shadow-lg space-y-4 animate-modal-enter"
+          >
+            <h2 className="text-heading text-ink-900">
+              {t(enrollAuth === 'totp' ? 'profile.totp_add' : 'profile.passkey_add')}
+            </h2>
+            <div>
+              <label htmlFor="enroll-password" className="label">
+                {t('profile.current_password')}
+              </label>
+              <input
+                id="enroll-password"
+                type="password"
+                className="input"
+                value={enrollPassword}
+                // biome-ignore lint/a11y/noAutofocus: focus moves into the dialog that just opened
+                autoFocus
+                required
+                autoComplete="current-password"
+                onChange={(e) => setEnrollPassword(e.target.value)}
+              />
+            </div>
+            {enrollError && <p className="text-body text-danger-600">{enrollError}</p>}
+            <div className="flex gap-3">
+              <button type="button" onClick={() => setEnrollAuth(null)} className="btn-secondary flex-1">
+                {t('2fa.cancel')}
+              </button>
+              <button type="submit" disabled={enrollLoading || !enrollPassword} className="btn-primary flex-1">
+                {enrollLoading ? t('common.loading') : t('profile.totp_confirm')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {removal && (
-        <div className="fixed inset-0 z-(--z-modal) flex items-center justify-center p-4 bg-ink-950/50 backdrop-blur-sm animate-overlay-enter">
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-(--z-modal) flex items-center justify-center p-4 bg-ink-950/50 backdrop-blur-sm animate-overlay-enter"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setRemoval(null)
+          }}
+        >
           <form onSubmit={confirmRemoval} className="card w-full max-w-sm p-6 shadow-lg space-y-4 animate-modal-enter">
             <h2 className="text-heading text-ink-900">
               {t(removal.kind === 'totp' ? 'profile.confirm_delete_totp' : 'profile.confirm_delete_passkey')}

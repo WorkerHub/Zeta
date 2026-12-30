@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Eye, EyeOff, Fingerprint, Globe } from 'lucide-react'
 import { startAuthentication } from '@simplewebauthn/browser'
 import { authApi } from '../lib/api'
@@ -12,6 +12,8 @@ import type { User } from '../types'
 
 export default function Login() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const flashMessage = (location.state as { message?: string } | null)?.message ?? ''
   const { login } = useAuthContext()
   const { t, locale, changeLocale } = useLocale()
   const [email, setEmail] = useState('')
@@ -107,6 +109,11 @@ export default function Login() {
 
         <div className="card p-6">
           <h1 className="text-heading text-ink-900 mb-6">{t('auth.signin')}</h1>
+          {flashMessage && (
+            <p role="status" className="text-body text-success-600 mb-4">
+              {flashMessage}
+            </p>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
@@ -116,6 +123,7 @@ export default function Login() {
               <input
                 id="login-email"
                 type="email"
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="input"

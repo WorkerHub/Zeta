@@ -29,7 +29,7 @@ export default function SparkJobSubmitPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { locale, t } = useLocale()
-  const { hasActive } = useLivyBatches(id)
+  const { hasActive } = useLivyBatches(id, { autoRefresh: true })
 
   // 基本区
   const [jarSourceType, setJarSourceType] = useState<'url' | 'file' | 'upload'>('url')

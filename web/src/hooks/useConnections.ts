@@ -12,7 +12,7 @@ import {
 } from '../lib/connection-state'
 import type { SessionDatabases } from '../lib/connection-state'
 
-export type ConnectResult = { ok: true } | { ok: false; error: unknown }
+export type ConnectResult = { ok: true } | { ok: false; busy: true } | { ok: false; error: unknown }
 
 /**
  * The connect button's state for the query page: which targets this browser session has proven
@@ -29,6 +29,9 @@ export function useConnections(knownIds: string[]) {
   const [busyId, setBusyId] = useState<string | null>(null)
   // Guards a second probe started before the disabled button re-renders
   const busyRef = useRef<string | null>(null)
+  // Per-target generation counter bumped on disconnect so an in-flight probe cannot reconnect a
+  // target that was explicitly disconnected mid-flight.
+  const genRef = useRef<Map<string, number>>(new Map())
 
   // Every change is written back, so a reload inside the same tab finds its connections again
   useEffect(() => {
@@ -62,11 +65,13 @@ export function useConnections(knownIds: string[]) {
   // (only Spark failures carry a code the UI can translate). A Spark connect may carry the caller's
   // selected profile (§5.3), so the probe proves the session the queries will actually use.
   const connect = useCallback(async (id: string, profileId?: string | null): Promise<ConnectResult> => {
-    if (busyRef.current !== null) return { ok: true }
+    if (busyRef.current !== null) return { ok: false, busy: true }
     busyRef.current = id
     setBusyId(id)
+    const gen = genRef.current.get(id) ?? 0
     try {
       await queryApi.probe(id, profileId ?? undefined)
+      if ((genRef.current.get(id) ?? 0) !== gen) return { ok: false, busy: true }
       setConnected((current) => addConnected(current, id))
       return { ok: true }
     } catch (error) {
@@ -78,6 +83,7 @@ export function useConnections(knownIds: string[]) {
   }, [])
 
   const disconnect = useCallback((id: string) => {
+    genRef.current.set(id, (genRef.current.get(id) ?? 0) + 1)
     setConnected((current) => removeConnected(current, id))
     setSessionDatabases((current) => withoutSessionDatabase(current, id))
   }, [])
