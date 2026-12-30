@@ -4,6 +4,7 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import AdminLayout from '../../pages/admin/AdminLayout'
 import { setLocale, t } from '../translations'
+import queryHeaderSource from '../../components/query/QueryHeader.tsx?raw'
 import querySource from '../../pages/Query.tsx?raw'
 import adminLayoutSource from '../../pages/admin/AdminLayout.tsx?raw'
 import appSource from '../../App.tsx?raw'
@@ -91,20 +92,23 @@ describe('User Menu External Entrance', () => {
     expect(screen.queryByRole('link', { name: '安全设置' })).toBeNull()
   })
 
-  it('verifies Query.tsx and AdminLayout.tsx both collapsed external entries into user.account_settings', () => {
+  it('verifies QueryHeader.tsx and AdminLayout.tsx both collapsed external entries into user.account_settings', () => {
+    // Query.tsx renders QueryHeader
+    expect(querySource).toContain('<QueryHeader')
+
     // Both external user menus link to /profile with user.account_settings
-    expect(querySource).toContain('to="/profile"')
-    expect(querySource).toContain("t('user.account_settings')")
+    expect(queryHeaderSource).toContain('to="/profile"')
+    expect(queryHeaderSource).toContain("t('user.account_settings')")
     expect(adminLayoutSource).toContain('to="/profile"')
     expect(adminLayoutSource).toContain("t('user.account_settings')")
 
     // Neither external user menu links to /security
-    expect(querySource).not.toContain('to="/security"')
+    expect(queryHeaderSource).not.toContain('to="/security"')
     expect(adminLayoutSource).not.toContain('to="/security"')
 
     // Neither menu references user.security or user.profile
-    expect(querySource).not.toContain("t('user.profile')")
-    expect(querySource).not.toContain("t('user.security')")
+    expect(queryHeaderSource).not.toContain("t('user.profile')")
+    expect(queryHeaderSource).not.toContain("t('user.security')")
     expect(adminLayoutSource).not.toContain("t('user.profile')")
     expect(adminLayoutSource).not.toContain("t('user.security')")
   })

@@ -3,7 +3,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SparkUiMenuLink from '../../components/SparkUiMenuLink'
-import querySource from '../../pages/Query.tsx?raw'
+import mobileQueryBarSource from '../../components/query/MobileQueryBar.tsx?raw'
+import queryHeaderSource from '../../components/query/QueryHeader.tsx?raw'
 import type { Database, User } from '../../types'
 import { clearSession, setSession } from '../auth'
 import { setLocale, t } from '../translations'
@@ -289,15 +290,16 @@ describe('SparkUiMenuLink Component', () => {
   })
 })
 
-describe('SparkUiMenuLink Integration with Query.tsx', () => {
-  it('imports SparkUiMenuLink in Query.tsx', () => {
-    expect(querySource).toContain("import SparkUiMenuLink from '../components/SparkUiMenuLink'")
+describe('SparkUiMenuLink Integration with Query UI', () => {
+  it('imports SparkUiMenuLink in both desktop header and mobile bar', () => {
+    expect(queryHeaderSource).toContain("import SparkUiMenuLink from '../SparkUiMenuLink'")
+    expect(mobileQueryBarSource).toContain("import SparkUiMenuLink from '../SparkUiMenuLink'")
   })
 
   it('renders SparkUiMenuLink in both desktop and mobile dropdowns with onSelect closing menu', () => {
-    const matches = querySource.match(
-      /<SparkUiMenuLink selectedDb=\{selectedDb\} onSelect=\{\(\) => setShowDbMenu\(false\)\} onError=\{setPageError\} \/>/g
-    )
-    expect(matches).toHaveLength(2)
+    const pattern =
+      /<SparkUiMenuLink selectedDb=\{selectedDb\} onSelect=\{\(\) => setShowDbMenu\(false\)\} onError=\{onPageError\} \/>/g
+    expect(queryHeaderSource.match(pattern)).toHaveLength(1)
+    expect(mobileQueryBarSource.match(pattern)).toHaveLength(1)
   })
 })
