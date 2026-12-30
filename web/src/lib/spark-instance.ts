@@ -187,10 +187,7 @@ export interface ApplyExpectation {
  *   still be the snapshot from before the service's worker switched to draining (#57).
  */
 export type ApplyVerdict =
-  | { state: 'waiting' }
-  | { state: 'applied' }
-  | { state: 'failed'; lastError: string | null }
-  | { state: 'unchanged' }
+  { state: 'waiting' } | { state: 'applied' } | { state: 'failed'; lastError: string | null } | { state: 'unchanged' }
 
 export function judgeApplyStatus(status: SparkConfigStatus | null, expected: ApplyExpectation | null): ApplyVerdict {
   if (!status) return { state: 'waiting' }

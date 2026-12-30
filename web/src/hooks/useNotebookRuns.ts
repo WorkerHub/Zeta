@@ -26,10 +26,7 @@ import type { StatementResult } from '../types'
 // Results of one saved run: being fetched, ready, hidden (the user lost access to its database)
 // or failed to load.
 export type RunResults =
-  | { status: 'loading' }
-  | { status: 'ready'; results: StatementResult[] }
-  | { status: 'denied' }
-  | { status: 'failed' }
+  { status: 'loading' } | { status: 'ready'; results: StatementResult[] } | { status: 'denied' } | { status: 'failed' }
 
 // Saved runs of the user's notebooks, kept per notebook so results never leak into another tab:
 // a run started in one notebook lands in that notebook even if the user switched away meanwhile.
