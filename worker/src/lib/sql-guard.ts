@@ -483,15 +483,160 @@ function isStringLiteral(sql: string, token: Token | undefined): boolean {
   return token?.type === 'quoted' && sql[token.start] !== '`'
 }
 
+export const DEFAULT_SPARK_ALLOWED_LOCATION_PREFIXES = ['/data/spark/external'] as const
+
+export interface ClassifySqlOptions {
+  /**
+   * Allowed directory/URI prefixes for SparkSQL DDL `LOCATION '<path>'` clauses.
+   * Defaults to `DEFAULT_SPARK_ALLOWED_LOCATION_PREFIXES` (`/data/spark/external`).
+   * Pass an empty array to forbid all `LOCATION` clauses.
+   */
+  sparkAllowedLocationPrefixes?: readonly string[]
+}
+
+/**
+ * Parses `SPARK_ALLOWED_LOCATION_PREFIXES` (comma-separated directory/URI prefixes).
+ * - Unset, blank, or unpatched `*_PLACEHOLDER` → `['/data/spark/external']`
+ * - `'false'` (case-insensitive) → `[]` (forbid all `LOCATION` clauses)
+ * - Otherwise → trimmed non-empty comma-separated entries
+ */
+export function parseSparkAllowedLocationPrefixes(raw?: string | null): string[] {
+  if (typeof raw !== 'string') return [...DEFAULT_SPARK_ALLOWED_LOCATION_PREFIXES]
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.endsWith('_PLACEHOLDER')) return [...DEFAULT_SPARK_ALLOWED_LOCATION_PREFIXES]
+  if (trimmed.toLowerCase() === 'false') return []
+  return trimmed
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+}
+
+const URI_PREFIX_RE = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]+/i
+
+function extractSafeStringLiteral(sql: string, token: Token): string | null {
+  if (token.type !== 'quoted') return null
+  const raw = sql.slice(token.start, token.end)
+  if (raw.length < 2) return null
+  const quote = raw[0]
+  if (quote !== "'" && quote !== '"') return null
+  if (raw[raw.length - 1] !== quote) return null
+  const inner = raw.slice(1, -1)
+  // Reject backslashes so Spark escape sequences (`\..`, `\x2e`, `\\`) cannot disguise traversal.
+  if (inner.includes('\\')) return null
+  return inner.replaceAll(`${quote}${quote}`, quote)
+}
+
+function hasControlChars(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return true
+  }
+  return false
+}
+
+function stripSingleTrailingSlash(s: string): string {
+  return s.length > 1 && s.endsWith('/') ? s.slice(0, -1) : s
+}
+
+function hasUnsafePathSegments(pathPart: string): boolean {
+  const normalized = stripSingleTrailingSlash(pathPart)
+  const segments = normalized.split('/')
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i]!
+    if (seg === '.' || seg === '..') return true
+    // Disallow empty internal segments (`//`) on paths; index 0 is empty for leading `/`.
+    if (i > 0 && seg === '') return true
+  }
+  return false
+}
+
+function matchesPrefixBoundary(candidate: string, prefix: string): boolean {
+  return candidate === prefix || candidate.startsWith(`${prefix}/`)
+}
+
+/**
+ * Validates that a SparkSQL `LOCATION` string literal sits strictly within one of the configured
+ * allowlisted directory or URI prefixes, rejecting path traversal, percent-encoded escapes,
+ * backslashes, control characters, query/fragment components, and prefix-name collisions
+ * (e.g. `/data/spark/external_other`).
+ */
+export function isAllowedSparkLocation(rawLocation: string, allowedPrefixes: readonly string[]): boolean {
+  if (allowedPrefixes.length === 0) return false
+  if (!rawLocation || rawLocation !== rawLocation.trim()) return false
+  if (hasControlChars(rawLocation)) return false
+  if (rawLocation.includes('\\') || rawLocation.includes('?') || rawLocation.includes('#')) return false
+
+  let decoded = rawLocation
+  if (rawLocation.includes('%')) {
+    try {
+      decoded = decodeURIComponent(rawLocation)
+    } catch {
+      return false
+    }
+    if (hasControlChars(decoded)) return false
+    if (decoded.includes('\\') || decoded.includes('?') || decoded.includes('#')) return false
+  }
+
+  for (const rawPrefix of allowedPrefixes) {
+    const trimmedPrefix = rawPrefix.trim()
+    if (!trimmedPrefix || hasControlChars(trimmedPrefix)) continue
+
+    const prefixUriMatch = URI_PREFIX_RE.exec(trimmedPrefix)
+    if (prefixUriMatch) {
+      const normPrefix = trimmedPrefix.replace(/\/+$/, '')
+      const cand = stripSingleTrailingSlash(rawLocation)
+      const decodedCand = stripSingleTrailingSlash(decoded)
+      if (!matchesPrefixBoundary(cand, normPrefix) || !matchesPrefixBoundary(decodedCand, normPrefix)) continue
+      const candPath = cand.slice(prefixUriMatch[0].length)
+      const decodedPath = decodedCand.slice(prefixUriMatch[0].length)
+      if (candPath && hasUnsafePathSegments(candPath)) continue
+      if (decodedPath && hasUnsafePathSegments(decodedPath)) continue
+      return true
+    }
+
+    // POSIX directory prefix: must start with a single `/` and name a real directory (not root `/`).
+    if (!trimmedPrefix.startsWith('/') || trimmedPrefix.startsWith('//')) continue
+    const normPrefix = trimmedPrefix.replace(/\/+$/, '')
+    if (!normPrefix || hasUnsafePathSegments(normPrefix)) continue
+
+    if (!rawLocation.startsWith('/') || rawLocation.startsWith('//') || rawLocation.includes('://')) continue
+    if (!decoded.startsWith('/') || decoded.startsWith('//') || decoded.includes('://')) continue
+
+    const cand = stripSingleTrailingSlash(rawLocation)
+    const decodedCand = stripSingleTrailingSlash(decoded)
+    if (!matchesPrefixBoundary(cand, normPrefix) || !matchesPrefixBoundary(decodedCand, normPrefix)) continue
+    if (hasUnsafePathSegments(cand) || hasUnsafePathSegments(decodedCand)) continue
+    return true
+  }
+
+  return false
+}
+
 // Statement shapes that may hide anywhere in a Spark statement — a CTE body, a subquery — and that
 // no query target may run, whatever the statement's first word says.
-function sparkForbiddenPattern(sql: string, tokens: Token[]): boolean {
+// Top-level DDL `LOCATION '<path>'` (`CREATE ... LOCATION ...` / `ALTER ... LOCATION ...`) is
+// permitted only when the literal path sits inside `allowedLocationPrefixes`.
+function sparkForbiddenPattern(sql: string, tokens: Token[], allowedLocationPrefixes: readonly string[]): boolean {
+  const firstWord = tokens[0]?.type === 'word' ? tokens[0].value : null
+  const isLocationDdl = firstWord === 'create' || firstWord === 'alter' || firstWord === 'replace'
+  let depth = 0
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i]!
+    if (t.type === 'punct') {
+      if (t.value === '(') depth++
+      else if (t.value === ')') depth = Math.max(0, depth - 1)
+      continue
+    }
     const next = tokens[i + 1]
     if (t.type === 'word') {
-      // `FROM '/path'`, `LOCATION 's3://…'`: a quoted path where a relation belongs.
-      if ((t.value === 'from' || t.value === 'location') && isStringLiteral(sql, next)) return true
+      // `FROM '/path'`: a quoted path where a relation belongs is always forbidden.
+      if (t.value === 'from' && isStringLiteral(sql, next)) return true
+      // `LOCATION '<path>'`: allowed only at top level of CREATE/ALTER/REPLACE DDL and inside the allowlist.
+      if (t.value === 'location' && isStringLiteral(sql, next)) {
+        if (!isLocationDdl || depth !== 0) return true
+        const literal = extractSafeStringLiteral(sql, next!)
+        if (!literal || !isAllowedSparkLocation(literal, allowedLocationPrefixes)) return true
+      }
       // `TRANSFORM(...) USING 'script'`, `MAP ... USING 'script'`, `REDUCE ... USING 'script'`:
       // any `USING <string_literal>` invokes an external script on Spark workers (valid `JOIN … USING (col)`
       // takes `(` and `CREATE TABLE … USING parquet` takes a word, never a string literal).
@@ -685,14 +830,15 @@ function classifyStatement(tokens: Token[], dialect: SqlDialect): SqlClass {
   }
 }
 
-export function classifySql(sql: string, dialect: SqlDialect = 'sqlite'): SqlClass {
+export function classifySql(sql: string, dialect: SqlDialect = 'sqlite', options?: ClassifySqlOptions): SqlClass {
   const { tokens: all, executableComment } = scan(sql, dialect)
   // MySQL/TiDB executes `/*! … */` and `/*T! … */`; a statement carrying one is refused outright.
   if (dialect === 'mysql' && executableComment) return 'forbidden'
   if (dialect === 'mysql' && mysqlForbiddenPattern(all)) return 'forbidden'
   // Spark's file sources and TRANSFORM … USING can sit in a CTE body or a subquery, so they are
   // checked over the whole token stream before the statement's first word decides the rest.
-  if (dialect === 'spark' && sparkForbiddenPattern(sql, all)) return 'forbidden'
+  const allowedLocations = options?.sparkAllowedLocationPrefixes ?? DEFAULT_SPARK_ALLOWED_LOCATION_PREFIXES
+  if (dialect === 'spark' && sparkForbiddenPattern(sql, all, allowedLocations)) return 'forbidden'
   // Ending another session's statement is refused on PostgreSQL wherever the call hides.
   if (dialect === 'postgres' && postgresForbiddenPattern(sql, all)) return 'forbidden'
   const statements: Token[][] = [[]]

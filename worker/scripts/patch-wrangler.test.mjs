@@ -46,6 +46,7 @@ describe('patchWrangler', () => {
     // Optional placeholder falls back to its fail-closed default when unset
     expect(values('ALLOW_APP_DB_AS_TARGET')).toEqual(['false'])
     expect(values('LIVY_JARS_DIR')).toEqual(['/data/jars'])
+    expect(values('SPARK_ALLOWED_LOCATION_PREFIXES')).toEqual(['/data/spark/external'])
   })
 
   it('keeps hostile values inside their TOML strings', () => {
@@ -144,6 +145,24 @@ describe('LIVY_JARS_DIR injection', () => {
 
   it('still fills every other placeholder when only LIVY_JARS_DIR is set', () => {
     expect(patchWrangler(template, { ...base, LIVY_JARS_DIR: '/team/jars' }).toml).not.toContain('PLACEHOLDER')
+  })
+})
+
+describe('SPARK_ALLOWED_LOCATION_PREFIXES injection', () => {
+  const injected = (value) => {
+    const { toml } = patchWrangler(template, { ...base, SPARK_ALLOWED_LOCATION_PREFIXES: value })
+    return lines(toml).values('SPARK_ALLOWED_LOCATION_PREFIXES')
+  }
+
+  it('injects "/data/spark/external" when the variable is unset or blank', () => {
+    expect(injected(undefined)).toEqual(['/data/spark/external'])
+    expect(injected('')).toEqual(['/data/spark/external'])
+    expect(injected('   ')).toEqual(['/data/spark/external'])
+  })
+
+  it('injects configured comma-separated prefixes or "false" verbatim', () => {
+    expect(injected('/data/spark/external,s3a://bucket/ext')).toEqual(['/data/spark/external,s3a://bucket/ext'])
+    expect(injected('false')).toEqual(['false'])
   })
 })
 

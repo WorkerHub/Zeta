@@ -50,6 +50,7 @@ jobs:
           KV_NAMESPACE_ID: ${{ secrets.KV_NAMESPACE_ID }}
           ALLOW_APP_DB_AS_TARGET: ${{ vars.ALLOW_APP_DB_AS_TARGET }}
           LIVY_JARS_DIR: ${{ vars.LIVY_JARS_DIR }}
+          SPARK_ALLOWED_LOCATION_PREFIXES: ${{ vars.SPARK_ALLOWED_LOCATION_PREFIXES }}
           R2_JAR_BUCKET: ${{ secrets.R2_JAR_BUCKET }}
           CRON_SCHEDULE: ${{ vars.CRON_SCHEDULE }}
           WAKER_SIGNING_KEY: ${{ secrets.WAKER_SIGNING_KEY }}
