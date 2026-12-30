@@ -99,8 +99,7 @@ export interface JarUploadRecord {
 // POST /api/jars/uploads: either the same account already has this exact file (reuse), or a fresh
 // presigned PUT URL + object key is returned for the browser to upload to R2 directly.
 export type JarUploadCreateResponse =
-  | { reused: true; record: JarUploadRecord }
-  | { reused: false; upload_url: string; key: string }
+  { reused: true; record: JarUploadRecord } | { reused: false; upload_url: string; key: string }
 
 // A Cloudflare account D1 database as returned by GET /admin/d1/databases
 export interface CfD1Database {

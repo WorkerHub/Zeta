@@ -74,11 +74,7 @@ export function wakerSigningKey(env: Pick<Env, 'WAKER_SIGNING_KEY'>): string | n
 // ── 验签（冻结：v2= 前缀 + 多字段签名材料 + 300s 时间窗 + 常量时间 HMAC） ─────────────────────
 
 export type SignatureFailureReason =
-  | 'missing_signature'
-  | 'malformed_signature'
-  | 'missing_signed_field'
-  | 'stale_timestamp'
-  | 'bad_signature'
+  'missing_signature' | 'malformed_signature' | 'missing_signed_field' | 'stale_timestamp' | 'bad_signature'
 
 export type SignatureVerification = { ok: true } | { ok: false; reason: SignatureFailureReason }
 
