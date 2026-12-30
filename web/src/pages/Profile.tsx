@@ -28,10 +28,19 @@ export default function ProfilePage() {
   const [runError, setRunError] = useState('')
 
   useEffect(() => {
+    let active = true
     profileApi
       .me()
-      .then(setUser)
-      .finally(() => setLoadingUser(false))
+      .then((u) => {
+        if (active) setUser(u)
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingUser(false)
+      })
+    return () => {
+      active = false
+    }
   }, [])
 
   useEffect(() => {

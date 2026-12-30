@@ -59,6 +59,13 @@ export default function SparkJobsLayout() {
         <header className="h-12 shrink-0 flex items-center gap-1 px-3 border-b border-ink-200 bg-ink-0">
           {/* Mobile nav items */}
           <div className="sm:hidden flex items-center gap-1 flex-1 overflow-hidden">
+            <Link
+              to="/query"
+              aria-label={t('admin.back_to_query')}
+              className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-caption font-medium text-ink-500 hover:bg-ink-100 hover:text-ink-900 transition-colors duration-(--duration-base) shrink-0"
+            >
+              <ArrowLeft size={14} />
+            </Link>
             {nav.map(({ to, label, icon: Icon }) => (
               <Link
                 key={to}

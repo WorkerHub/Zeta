@@ -1,16 +1,17 @@
-import { useSyncExternalStore, useCallback } from 'react'
-import { getLocale, setLocale, t, subscribeLocale } from '../lib/translations'
-import { setStoredLocale } from '../lib/i18n'
+import { useCallback, useSyncExternalStore } from 'react'
 import type { Locale } from '../lib/i18n'
+import { setStoredLocale } from '../lib/i18n'
+import { getLocale, getLocaleSnapshot, loadLocale, subscribeLocale, t } from '../lib/translations'
 
 export function useLocale() {
-  // The server snapshot is the current locale: it lets components that read the locale render in
-  // unit tests (vitest renders markup with react-dom/server), and the client never uses it
-  const locale = useSyncExternalStore(subscribeLocale, getLocale, getLocale)
+  // The snapshot includes a revision counter so components re-render both when switching locales
+  // and when an asynchronously loaded locale chunk arrives.
+  useSyncExternalStore(subscribeLocale, getLocaleSnapshot, getLocaleSnapshot)
+  const locale = getLocale()
 
   const changeLocale = useCallback((l: Locale) => {
     setStoredLocale(l)
-    setLocale(l)
+    void loadLocale(l)
   }, [])
 
   return { locale, t, changeLocale }

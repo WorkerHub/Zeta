@@ -14,19 +14,40 @@ export async function fileSha256(file: File): Promise<string> {
     .join('')
 }
 
-/** 对预签名 upload_url 发 PUT 直传；onProgress 回传 0-100 整数百分比。 */
-export function putToUploadUrl(url: string, file: File, onProgress: (percent: number) => void): Promise<void> {
+/** 对预签名 upload_url 发 PUT 直传；onProgress 回传 0-100 整数百分比，可选 signal 支持取消。 */
+export function putToUploadUrl(
+  url: string,
+  file: File,
+  onProgress: (percent: number) => void,
+  signal?: AbortSignal
+): Promise<void> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Upload aborted', 'AbortError'))
+      return
+    }
     const xhr = new XMLHttpRequest()
+    const onAbort = () => xhr.abort()
+    signal?.addEventListener('abort', onAbort, { once: true })
+    const cleanup = () => signal?.removeEventListener('abort', onAbort)
+
     xhr.open('PUT', url)
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100))
     }
     xhr.onload = () => {
+      cleanup()
       if (xhr.status >= 200 && xhr.status < 300) resolve()
       else reject(new Error(`Upload failed (${xhr.status})`))
     }
-    xhr.onerror = () => reject(new Error('Upload failed'))
+    xhr.onerror = () => {
+      cleanup()
+      reject(new Error('Upload failed'))
+    }
+    xhr.onabort = () => {
+      cleanup()
+      reject(new DOMException('Upload aborted', 'AbortError'))
+    }
     xhr.send(file)
   })
 }

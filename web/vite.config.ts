@@ -60,12 +60,27 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         inlineWorkboxRuntime: true,
         runtimeCaching: [
-          // Login, queries and writes must never reach Cache Storage.
-          { urlPattern: ({ url }) => url.pathname.startsWith('/api/'), handler: 'NetworkOnly' },
+          // Login, queries, writes, Spark reverse proxies, and auth token URLs must never reach Cache Storage.
+          {
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith('/api/') ||
+              url.pathname === '/spark-ui' ||
+              url.pathname.startsWith('/spark-ui/') ||
+              url.pathname === '/spark-history' ||
+              url.pathname.startsWith('/spark-history/') ||
+              url.pathname === '/spark-worker' ||
+              url.pathname.startsWith('/spark-worker/') ||
+              url.pathname === '/spark-master' ||
+              url.pathname.startsWith('/spark-master/') ||
+              url.pathname === '/reset-password' ||
+              url.pathname === '/verify-email',
+            handler: 'NetworkOnly',
+          },
           // A navigation always tries the network first, so a returning user gets the shell the
           // server currently serves; offline it falls back to the precached shell of this build.
+          // Exclude URLs carrying query strings so one-time tokens are never cached by URL key.
           {
-            urlPattern: ({ request }) => request.mode === 'navigate',
+            urlPattern: ({ request, url }) => request.mode === 'navigate' && url.search === '',
             handler: 'NetworkFirst',
             options: {
               cacheName: 'zeta-shell',

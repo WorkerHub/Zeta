@@ -3,6 +3,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import LivyMenuLink from '../../components/LivyMenuLink'
+import mobileQueryBarSource from '../../components/query/MobileQueryBar.tsx?raw'
+import queryHeaderSource from '../../components/query/QueryHeader.tsx?raw'
 import querySource from '../../pages/Query.tsx?raw'
 import type { Database } from '../../types'
 import { setLocale } from '../translations'
@@ -101,15 +103,16 @@ describe('LivyMenuLink Component', () => {
   })
 })
 
-describe('LivyMenuLink Integration with Query.tsx', () => {
-  it('imports LivyMenuLink and no longer imports LivyDialog', () => {
-    expect(querySource).toContain("import LivyMenuLink from '../components/LivyMenuLink'")
+describe('LivyMenuLink Integration with Query UI', () => {
+  it('imports LivyMenuLink in desktop and mobile bars and no longer imports LivyDialog', () => {
+    expect(queryHeaderSource).toContain("import LivyMenuLink from '../LivyMenuLink'")
+    expect(mobileQueryBarSource).toContain("import LivyMenuLink from '../LivyMenuLink'")
     expect(querySource).not.toContain("import LivyDialog from '../components/LivyDialog'")
   })
 
   it('renders LivyMenuLink in both desktop and mobile dropdowns', () => {
-    const matches = querySource.match(/<LivyMenuLink/g)
-    expect(matches).toHaveLength(2)
+    expect(queryHeaderSource.match(/<LivyMenuLink/g)).toHaveLength(1)
+    expect(mobileQueryBarSource.match(/<LivyMenuLink/g)).toHaveLength(1)
   })
 
   it('no longer renders LivyDialog in Query.tsx', () => {

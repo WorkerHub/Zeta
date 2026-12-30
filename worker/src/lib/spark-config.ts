@@ -48,9 +48,72 @@ export const INSTANCE_VALUE_MAX = 512
 const ENTRY_KEY_RE = /^spark\.[A-Za-z0-9_.]+$/
 // Spark memory sizes: a number with an optional single-unit suffix (k/K/m/M/g/G/t/T), e.g. "4g".
 const MEMORY_VALUE_RE = /^[0-9]+[kKmMgGtT]?$/
-const URL_RE = /^https?:\/\//
 const SHA256_RE = /^[0-9a-f]{64}$/
 const CATALOG_RE = /^spark\.sql\.catalog\./
+
+// Startup keys that can load arbitrary remote artifacts, native libs, or JVM agents/flags outside
+// the controlled `jars` list.
+const FORBIDDEN_INSTANCE_KEYS = new Set([
+  'spark.jars',
+  'spark.jars.packages',
+  'spark.jars.repositories',
+  'spark.jars.ivy',
+  'spark.jars.ivySettings',
+  'spark.jars.excludes',
+  'spark.files',
+  'spark.archives',
+  'spark.driver.extraJavaOptions',
+  'spark.executor.extraJavaOptions',
+  'spark.driver.extraClassPath',
+  'spark.executor.extraClassPath',
+  'spark.driver.extraLibraryPath',
+  'spark.executor.extraLibraryPath',
+])
+
+function isForbiddenInstanceKey(key: string): boolean {
+  return (
+    FORBIDDEN_INSTANCE_KEYS.has(key) ||
+    key.startsWith('spark.executorEnv.') ||
+    key.startsWith('spark.yarn.appMasterEnv.')
+  )
+}
+
+// Rejects loopback, RFC1918 private, link-local / cloud metadata, and local-domain hosts on URL
+// jars so a `manage` user cannot SSRF internal cluster endpoints or cloud metadata services.
+function isUnsafeJarHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (
+    !host ||
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return true
+  }
+  // IPv6 loopback, link-local, unique-local, unspecified, or IPv4-mapped addresses
+  if (host.includes(':')) {
+    return (
+      host === '::1' ||
+      host === '::' ||
+      host.startsWith('fe80:') ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('::ffff:')
+    )
+  }
+  // Dotted-quad IPv4 check
+  const parts = host.split('.')
+  if (parts.length === 4 && parts.every((p) => /^\d+$/.test(p))) {
+    const [a, b] = parts.map(Number) as [number, number, number, number]
+    if (a === 0 || a === 10 || a === 127) return true
+    if (a === 169 && b === 254) return true // cloud metadata / link-local
+    if (a === 172 && b >= 16 && b <= 31) return true
+    if (a === 192 && b === 168) return true
+    if (a === 100 && b >= 64 && b <= 127) return true // CGNAT
+  }
+  return false
+}
 
 // §2 startup-level `spark.sql.*` static items: every other `spark.sql.*` key is a runtime key that
 // belongs in a personal config profile, not in the instance config (same split as SPEC §5.2).
@@ -82,6 +145,9 @@ export function validateInstanceEntries(input: unknown): ValidationResult<Record
     if (key === 'spark.jars') {
       return { ok: false, error: 'spark.jars cannot be set in entries; use the jars section instead.' }
     }
+    if (isForbiddenInstanceKey(key)) {
+      return { ok: false, error: `"${key}" is not allowed in instance configuration.` }
+    }
     if (isRuntimeSqlKey(key)) {
       return { ok: false, error: `"${key}" is a runtime parameter; set it in your personal connection config instead.` }
     }
@@ -111,7 +177,21 @@ export function validateInstanceJars(input: unknown): ValidationResult<JarRef[]>
     const v = value.trim()
 
     if (type === 'url') {
-      if (!URL_RE.test(v)) return { ok: false, error: 'A URL jar must start with http:// or https://.' }
+      let parsed: URL
+      try {
+        parsed = new URL(v)
+      } catch {
+        return { ok: false, error: 'A URL jar must be a valid https:// URL.' }
+      }
+      if (parsed.protocol !== 'https:') {
+        return { ok: false, error: 'A URL jar must use https://.' }
+      }
+      if (parsed.username || parsed.password) {
+        return { ok: false, error: 'A URL jar must not contain embedded credentials.' }
+      }
+      if (isUnsafeJarHost(parsed.hostname)) {
+        return { ok: false, error: 'A URL jar must not target a private, loopback, or internal host.' }
+      }
       if (sha256 !== undefined) {
         if (typeof sha256 !== 'string' || !SHA256_RE.test(sha256)) {
           return { ok: false, error: 'The sha256 of a URL jar must be 64 hexadecimal characters.' }

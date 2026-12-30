@@ -1,5 +1,5 @@
-import { describe, it, expect, afterEach } from 'vitest'
-import { translations, t, setLocale } from '../translations'
+import { afterEach, describe, expect, it } from 'vitest'
+import { getLocale, getLocaleSnapshot, loadLocale, setLocale, t, translations } from '../translations'
 
 // Raw source of every component/page, to check the keys they pass to t()
 const sources = import.meta.glob<string>('../../**/*.tsx', { query: '?raw', import: 'default', eager: true })
@@ -29,5 +29,13 @@ describe('translations', () => {
   it('leaves unknown placeholders and plain keys alone', () => {
     expect(t('admin_db.confirm_delete', { other: 'x' })).toContain('{name}')
     expect(t('no.such.key')).toBe('no.such.key')
+  })
+
+  it('switches locales via loadLocale and advances the snapshot revision', async () => {
+    const before = getLocaleSnapshot()
+    await loadLocale('zh')
+    expect(getLocale()).toBe('zh')
+    expect(getLocaleSnapshot()).not.toBe(before)
+    expect(t('auth.signin')).toBe('登录')
   })
 })

@@ -105,7 +105,7 @@ export function normalizeMySqlUrl(input: string): MySqlUrlResult {
   // Public-CA servers only, and TiDB Cloud Starter only: any other host is refused here rather
   // than failing later inside the HTTP call.
   const host = parsed.hostname.toLowerCase()
-  if (!host.endsWith(TIDB_HOST_SUFFIX)) {
+  if (!host.endsWith(TIDB_HOST_SUFFIX) || host.length <= TIDB_HOST_SUFFIX.length || host.startsWith('.')) {
     return {
       ok: false,
       error: `This engine supports TiDB Cloud Starter only: the host must be a *${TIDB_HOST_SUFFIX} gateway. ${SPECIAL_CHARACTERS_HINT}`,

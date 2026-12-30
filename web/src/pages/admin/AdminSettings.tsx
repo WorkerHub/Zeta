@@ -119,9 +119,11 @@ export default function AdminSettings() {
   const [upgradeError, setUpgradeError] = useState('')
 
   useEffect(() => {
+    let active = true
     adminApi
       .getSettings()
       .then((cfg) => {
+        if (!active) return
         setSettings(cfg)
         const provider = cfg.email_provider
         const resolvedProvider: EmailProvider = provider === 'smtp' || provider === 'resend' ? provider : 'none'
@@ -157,8 +159,16 @@ export default function AdminSettings() {
           resendClearSecret: false,
         })
       })
-      .finally(() => setLoading(false))
-  }, [])
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : t('errors.generic'))
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [t])
 
   const dirty = useMemo(() => {
     if (!baseline) return false
@@ -327,6 +337,7 @@ export default function AdminSettings() {
               <button
                 type="button"
                 role="switch"
+                aria-label={t('admin_settings.registration_open')}
                 aria-checked={settings.registration_enabled === 'true'}
                 onClick={() => toggle('registration_enabled')}
                 className="toggle-track"
@@ -342,6 +353,7 @@ export default function AdminSettings() {
               <button
                 type="button"
                 role="switch"
+                aria-label={t('admin_settings.require_verification')}
                 aria-checked={settings.require_email_verification !== 'false'}
                 onClick={() => toggle('require_email_verification')}
                 className="toggle-track"
@@ -357,6 +369,7 @@ export default function AdminSettings() {
               <button
                 type="button"
                 role="switch"
+                aria-label={t('admin_settings.enforce_2fa')}
                 aria-checked={settings.enforce_2fa === 'true'}
                 onClick={() => toggle('enforce_2fa')}
                 className="toggle-track"

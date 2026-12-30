@@ -70,12 +70,27 @@ const RESERVED_CONF_KEYS = new Set([
   'spark.hadoop.hive.metastore.schema.verification',
   'spark.driver.memory',
   'spark.executor.memory',
+  'spark.driver.memoryOverhead',
+  'spark.executor.memoryOverhead',
+  'spark.driver.cores',
+  'spark.executor.cores',
+  'spark.executor.instances',
+  'spark.dynamicAllocation.maxExecutors',
+  'spark.driver.extraJavaOptions',
+  'spark.executor.extraJavaOptions',
+  'spark.driver.extraClassPath',
+  'spark.executor.extraClassPath',
 ])
 
 // The two memory keys are not just reserved: they map to the resource section fields.
 const MEMORY_CONF_KEYS = new Set(['spark.driver.memory', 'spark.executor.memory'])
 
+const MAX_DRIVER_MEMORY_BYTES = 2 * 1024 ** 3
 const MAX_EXECUTOR_MEMORY_BYTES = 1.5 * 1024 ** 3
+const MAX_USER_CONF_ENTRIES = 50
+const MAX_USER_CONF_KEY_LENGTH = 128
+const MAX_USER_CONF_VALUE_LENGTH = 512
+const MAX_LOG_SIZE_PARAM = 5000
 
 // Spark memory sizes: a decimal number with an optional unit suffix. Unitless values are bytes.
 const MEMORY_UNIT_BYTES: Record<string, number> = {
@@ -459,16 +474,20 @@ livy.post('/:id/livy/batches', async (c) => {
 
   // Resource section: both fields default to 1g and are always forwarded.
   const driverMemoryRaw = body.driverMemory === undefined ? '1g' : body.driverMemory
-  if (typeof driverMemoryRaw !== 'string' || parseMemoryToBytes(driverMemoryRaw) === null) {
+  const driverMemoryBytes = typeof driverMemoryRaw === 'string' ? parseMemoryToBytes(driverMemoryRaw) : null
+  if (driverMemoryBytes === null || driverMemoryBytes <= 0) {
     return c.json({ error: 'driverMemory must be a memory size such as "1g"' }, 400)
   }
-  const driverMemory = normalizeMemory(driverMemoryRaw)
+  if (driverMemoryBytes > MAX_DRIVER_MEMORY_BYTES) {
+    return c.json({ error: 'driverMemory exceeds the 2g limit' }, 400)
+  }
+  const driverMemory = normalizeMemory(driverMemoryRaw as string)
   const executorMemoryRaw = body.executorMemory === undefined ? '1g' : body.executorMemory
   if (typeof executorMemoryRaw !== 'string') {
     return c.json({ error: 'executorMemory must be a memory size such as "1g"' }, 400)
   }
   const executorMemoryBytes = parseMemoryToBytes(executorMemoryRaw)
-  if (executorMemoryBytes === null) {
+  if (executorMemoryBytes === null || executorMemoryBytes <= 0) {
     return c.json({ error: 'executorMemory must be a memory size such as "1g"' }, 400)
   }
   if (executorMemoryBytes > MAX_EXECUTOR_MEMORY_BYTES) {
@@ -482,7 +501,15 @@ livy.post('/:id/livy/batches', async (c) => {
     if (typeof body.conf !== 'object' || body.conf === null || Array.isArray(body.conf)) {
       return c.json({ error: 'conf must be an object of string values' }, 400)
     }
-    for (const [key, value] of Object.entries(body.conf as Record<string, unknown>)) {
+    const entries = Object.entries(body.conf as Record<string, unknown>)
+    if (entries.length > MAX_USER_CONF_ENTRIES) {
+      return c.json({ error: `conf cannot contain more than ${MAX_USER_CONF_ENTRIES} entries` }, 400)
+    }
+    for (const [rawKey, value] of entries) {
+      const key = rawKey.trim()
+      if (!key || key.length > MAX_USER_CONF_KEY_LENGTH) {
+        return c.json({ error: `conf key "${rawKey}" is invalid` }, 400)
+      }
       if (RESERVED_CONF_KEYS.has(key)) {
         if (MEMORY_CONF_KEYS.has(key)) {
           const field = key === 'spark.driver.memory' ? 'driverMemory' : 'executorMemory'
@@ -490,7 +517,7 @@ livy.post('/:id/livy/batches', async (c) => {
         }
         return c.json({ error: `conf key "${key}" is reserved and cannot be overridden` }, 400)
       }
-      if (typeof value !== 'string') {
+      if (typeof value !== 'string' || value.length > MAX_USER_CONF_VALUE_LENGTH) {
         return c.json({ error: `conf value for "${key}" must be a string` }, 400)
       }
       userConf[key] = value
@@ -540,6 +567,26 @@ livy.post('/:id/livy/batches', async (c) => {
   const recordId = uuid()
   const ts = now()
   const T = tables(c.env)
+
+  // After a Livy restart, Livy's in-memory batch_id counter resets to 0 and can collide with a
+  // historical *terminal* row in livy_batches. Re-key any terminal collision to a negative archived
+  // batch_id before inserting so restarts never wedge submissions behind UNIQUE(database_id, batch_id).
+  const prior = await c.env.DB.prepare(
+    `SELECT id, status FROM ${T.livy_batches} WHERE database_id = ?1 AND batch_id = ?2`
+  )
+    .bind(target.databaseId, batchId)
+    .first<{ id: string; status: string }>()
+  if (prior && isTerminalLivyState(prior.status)) {
+    const minRow = await c.env.DB.prepare(
+      `SELECT COALESCE(MIN(batch_id), 0) AS min_id FROM ${T.livy_batches} WHERE database_id = ?1`
+    )
+      .bind(target.databaseId)
+      .first<{ min_id: number }>()
+    const archivedBatchId = Math.min(0, minRow?.min_id ?? 0) - 1
+    await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET batch_id = ?1 WHERE id = ?2`)
+      .bind(archivedBatchId, prior.id)
+      .run()
+  }
 
   try {
     await c.env.DB.prepare(
@@ -705,8 +752,10 @@ livy.get('/:id/livy/batches/:batchId/log', async (c) => {
   const searchParams = new URLSearchParams()
   const from = c.req.query('from')
   const size = c.req.query('size')
-  if (from !== undefined) searchParams.set('from', from)
-  if (size !== undefined) searchParams.set('size', size)
+  if (from !== undefined && /^\d+$/.test(from)) searchParams.set('from', from)
+  if (size !== undefined && /^\d+$/.test(size)) {
+    searchParams.set('size', String(Math.min(Number(size), MAX_LOG_SIZE_PARAM)))
+  }
   const qs = searchParams.toString() ? `?${searchParams.toString()}` : ''
 
   const batchId = encodeURIComponent(String(batchIdNum))
@@ -751,14 +800,23 @@ livy.delete('/:id/livy/batches/:batchId', async (c) => {
     return c.json({ error: 'Batch not found' }, 404)
   }
 
+  // Best-effort archive driver log *before* sending DELETE (Livy immediately purges the batch and
+  // its logs from memory once killed, which otherwise makes a post-DELETE log fetch 404).
+  await archiveDriverLog(c, target, batchRow.id, batchIdNum).catch(() => {})
+
   // Forward the kill to Livy. Fail-closed: only a 2xx or a 404 proves the job is gone (or was
   // already gone). Any other failure keeps the slot, so a still-running job is not orphaned.
   const kill = await livyFetch(target, `/batches/${encodeURIComponent(String(batchIdNum))}`, { method: 'DELETE' })
   if (!kill.ok && kill.status !== 404) {
     return c.json(kill.data, 502)
   }
-  await c.env.DB.prepare(`UPDATE ${T.livy_batches} SET status = 'killed' WHERE id = ?1`).bind(batchRow.id).run()
-  c.executionCtx.waitUntil(archiveDriverLog(c, target, batchRow.id, batchIdNum))
+  // Never overwrite an already-terminal state (e.g. a batch that finished `success` right before kill).
+  await c.env.DB.prepare(
+    `UPDATE ${T.livy_batches} SET status = 'killed'
+     WHERE id = ?1 AND status NOT IN ('success', 'dead', 'killed', 'error')`
+  )
+    .bind(batchRow.id)
+    .run()
 
   return c.json({ status: 'killed' })
 })

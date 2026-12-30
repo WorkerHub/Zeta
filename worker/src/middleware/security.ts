@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from 'hono'
 import { r2Host } from '../lib/r2-presign'
+import { matchesMount } from '../lib/spark-proxy-guard'
 import { SPARK_MASTER_MOUNT, SPARK_WORKER_MOUNT } from '../lib/spark-worker-link'
 import type { Env, Variables } from '../types'
 
@@ -15,10 +16,10 @@ export const securityHeaders: MiddlewareHandler<{ Bindings: Env; Variables: Vari
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin')
   c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
   if (
-    c.req.path.startsWith('/spark-ui') ||
-    c.req.path.startsWith('/spark-history') ||
-    c.req.path.startsWith(SPARK_WORKER_MOUNT) ||
-    c.req.path.startsWith(SPARK_MASTER_MOUNT)
+    matchesMount(c.req.path, '/spark-ui') ||
+    matchesMount(c.req.path, '/spark-history') ||
+    matchesMount(c.req.path, SPARK_WORKER_MOUNT) ||
+    matchesMount(c.req.path, SPARK_MASTER_MOUNT)
   ) {
     c.header('X-Frame-Options', 'SAMEORIGIN')
     c.header(

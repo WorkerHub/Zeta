@@ -72,7 +72,9 @@ export function appDbTargetAllowed(env: Env): boolean {
 // comparison against appDbId() themselves.
 export function isAppDb(env: Env, cfDatabaseId: string | null | undefined): boolean {
   const appId = appDbId(env)
-  return appId !== undefined && cfDatabaseId === appId
+  return (
+    appId !== undefined && typeof cfDatabaseId === 'string' && cfDatabaseId.trim().toLowerCase() === appId.toLowerCase()
+  )
 }
 
 async function cfFetch(env: Env, path: string, init: RequestInit = {}): Promise<Response> {
@@ -80,6 +82,7 @@ async function cfFetch(env: Env, path: string, init: RequestInit = {}): Promise<
   try {
     return await fetch(`${CF_API_BASE}${path}`, {
       ...init,
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
@@ -125,7 +128,10 @@ export async function listAccountD1Databases(env: Env): Promise<CfD1Database[]> 
   const all: CfD1Database[] = []
   let page = 1
   for (;;) {
-    const res = await cfFetch(env, `/accounts/${accountId}/d1/database?page=${page}&per_page=${LIST_PER_PAGE}`)
+    const res = await cfFetch(
+      env,
+      `/accounts/${encodeURIComponent(accountId)}/d1/database?page=${page}&per_page=${LIST_PER_PAGE}`
+    )
     const body = (await res.json().catch(() => null)) as CfResponse<CfD1Database[]> | null
     if (!res.ok || !body || body.success === false) throw cfError(res, body ?? {})
     all.push(...(body.result ?? []))
@@ -148,10 +154,14 @@ export async function listAccountD1Databases(env: Env): Promise<CfD1Database[]> 
 // and permission-checked the statement, so the SQL sent here is a single, validated statement.
 export async function queryD1Http(env: Env, databaseId: string, sql: string): Promise<D1QueryResult> {
   const { accountId } = accountAndToken(env)
-  const res = await cfFetch(env, `/accounts/${accountId}/d1/database/${databaseId}/query`, {
-    method: 'POST',
-    body: JSON.stringify({ sql }),
-  })
+  const res = await cfFetch(
+    env,
+    `/accounts/${encodeURIComponent(accountId)}/d1/database/${encodeURIComponent(databaseId)}/query`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ sql }),
+    }
+  )
   const body = (await res.json().catch(() => null)) as CfResponse<
     Array<{ results?: Record<string, unknown>[]; meta?: Record<string, unknown>; success?: boolean }>
   > | null

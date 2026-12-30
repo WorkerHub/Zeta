@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
 import { CheckCircle, XCircle } from 'lucide-react'
 import { authApi } from '../lib/api'
@@ -9,9 +9,16 @@ import AuthShell from '../components/AuthShell'
 export default function VerifyEmail() {
   const { t } = useLocale()
   const [params] = useSearchParams()
-  const token = params.get('token') ?? ''
+  const [token] = useState(() => params.get('token') ?? '')
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading')
   const [message, setMessage] = useState('')
+  const submittedTokenRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (window.location.search) {
+      window.history.replaceState(null, '', window.location.pathname)
+    }
+  }, [])
 
   useEffect(() => {
     if (!token) {
@@ -19,16 +26,25 @@ export default function VerifyEmail() {
       setMessage(t('errors.no_token'))
       return
     }
+    // Single-use token: guard against React StrictMode double-invocation consuming it twice.
+    if (submittedTokenRef.current === token) return
+    submittedTokenRef.current = token
+    let cancelled = false
     authApi
       .verifyEmail(token)
       .then((res) => {
+        if (cancelled) return
         setStatus('success')
         setMessage(res.message)
       })
       .catch((err) => {
+        if (cancelled) return
         setStatus('error')
         setMessage(err instanceof Error ? err.message : t('errors.verify_failed'))
       })
+    return () => {
+      cancelled = true
+    }
   }, [token, t])
 
   return (

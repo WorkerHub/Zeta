@@ -21,9 +21,14 @@ import {
   parseUserHandle,
   reset2faAttempts,
   revokeRefreshToken,
+  SPARK_UI_SESSION_TTL,
+  verifyHistoryServerSessionToken,
+  verifyMasterUiSessionToken,
   verifyPassword,
   verifyPending2faToken,
   verifyRefreshToken,
+  verifySparkUiSessionToken,
+  verifyWorkerUiSessionToken,
 } from '../lib/auth'
 import { audit, getSetting, now, tables } from '../lib/db'
 import { buildOtpEmail, buildPasswordResetEmail, buildVerificationEmail, sendEmail } from '../lib/email'
@@ -128,12 +133,34 @@ auth.post('/register', async (c) => {
   const passwordHash = await hashPassword(body.password)
   const ts = now()
 
-  await c.env.DB.prepare(
-    `INSERT INTO ${T.users} (id, email, password_hash, name, role, email_verified, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, (SELECT CASE WHEN COUNT(*) = 0 THEN 'admin' ELSE 'member' END FROM ${T.users}), ?5, ?6, ?6)`
-  )
-    .bind(id, email, passwordHash, body.name.trim(), 0, ts)
-    .run()
+  try {
+    if (regEnabled === 'false') {
+      // Atomic first-user bootstrap: closes the TOCTOU window during PBKDF2 hashing so two
+      // concurrent requests on an empty database can never create a second user when registration is closed.
+      const res = await c.env.DB.prepare(
+        `INSERT INTO ${T.users} (id, email, password_hash, name, role, email_verified, created_at, updated_at)
+         SELECT ?1, ?2, ?3, ?4, 'admin', ?5, ?6, ?6
+         WHERE NOT EXISTS (SELECT 1 FROM ${T.users})`
+      )
+        .bind(id, email, passwordHash, body.name.trim(), 0, ts)
+        .run()
+      if ((res.meta?.changes ?? 0) === 0) {
+        return c.json({ error: 'Registration is disabled' }, 403)
+      }
+    } else {
+      await c.env.DB.prepare(
+        `INSERT INTO ${T.users} (id, email, password_hash, name, role, email_verified, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, (SELECT CASE WHEN COUNT(*) = 0 THEN 'admin' ELSE 'member' END FROM ${T.users}), ?5, ?6, ?6)`
+      )
+        .bind(id, email, passwordHash, body.name.trim(), 0, ts)
+        .run()
+    }
+  } catch (err) {
+    if (err instanceof Error && /unique constraint failed/i.test(err.message)) {
+      return c.json({ error: 'Email already registered' }, 409)
+    }
+    throw err
+  }
 
   // Email verification
   const requireVerify = await getSetting(c.env, 'require_email_verification')
@@ -239,6 +266,9 @@ auth.post('/login', async (c) => {
   if (typeof body?.email !== 'string' || typeof body.password !== 'string' || !body.email || !body.password) {
     return c.json({ error: 'email and password are required' }, 400)
   }
+  if (body.password.length > 256 || body.email.length > 254) {
+    return c.json({ error: 'Invalid email or password' }, 401)
+  }
 
   const email = body.email.toLowerCase().trim()
   if (!(await beginLoginAttempt(c.env, ip, email))) {
@@ -291,8 +321,10 @@ auth.post('/login', async (c) => {
 // ── POST /api/auth/2fa/totp ───────────────────────────────────────────────────
 
 auth.post('/2fa/totp', async (c) => {
-  const body = await c.req.json<{ pendingToken?: string; code?: string }>().catch(() => null)
-  if (!body?.pendingToken || !body.code) return c.json({ error: 'pendingToken and code are required' }, 400)
+  const body = await c.req.json<{ pendingToken?: unknown; code?: unknown }>().catch(() => null)
+  if (typeof body?.pendingToken !== 'string' || typeof body.code !== 'string' || !body.pendingToken || !body.code) {
+    return c.json({ error: 'pendingToken and code are required' }, 400)
+  }
 
   const pending = await verifyPending2faToken(body.pendingToken, c.env)
   if (!pending) return c.json({ error: 'Invalid or expired token' }, 401)
@@ -338,8 +370,10 @@ auth.post('/2fa/totp', async (c) => {
 // ── POST /api/auth/2fa/email-otp ──────────────────────────────────────────────
 
 auth.post('/2fa/email-otp/send', async (c) => {
-  const body = await c.req.json<{ pendingToken?: string }>().catch(() => null)
-  if (!body?.pendingToken) return c.json({ error: 'pendingToken is required' }, 400)
+  const body = await c.req.json<{ pendingToken?: unknown }>().catch(() => null)
+  if (typeof body?.pendingToken !== 'string' || !body.pendingToken) {
+    return c.json({ error: 'pendingToken is required' }, 400)
+  }
 
   const pending = await verifyPending2faToken(body.pendingToken, c.env)
   if (!pending) return c.json({ error: 'Invalid or expired token' }, 401)
@@ -350,6 +384,17 @@ auth.post('/2fa/email-otp/send', async (c) => {
   }
 
   const T = tables(c.env)
+  // Prevent 2FA downgrade: users who enrolled TOTP or a passkey cannot bypass stronger factors via email OTP.
+  const hasStronger2fa = await c.env.DB.prepare(
+    `SELECT 1 FROM ${T.totp_credentials} WHERE user_id = ?1
+     UNION SELECT 1 FROM ${T.passkey_credentials} WHERE user_id = ?1`
+  )
+    .bind(pending.sub)
+    .first()
+  if (hasStronger2fa) {
+    return c.json({ error: 'Email OTP is disabled while an authenticator app or passkey is configured' }, 403)
+  }
+
   const user = await c.env.DB.prepare(`SELECT email FROM ${T.users} WHERE id = ?1`)
     .bind(pending.sub)
     .first<{ email: string }>()
@@ -366,8 +411,10 @@ auth.post('/2fa/email-otp/send', async (c) => {
 })
 
 auth.post('/2fa/email-otp/verify', async (c) => {
-  const body = await c.req.json<{ pendingToken?: string; code?: string }>().catch(() => null)
-  if (!body?.pendingToken || !body.code) return c.json({ error: 'pendingToken and code are required' }, 400)
+  const body = await c.req.json<{ pendingToken?: unknown; code?: unknown }>().catch(() => null)
+  if (typeof body?.pendingToken !== 'string' || typeof body.code !== 'string' || !body.pendingToken || !body.code) {
+    return c.json({ error: 'pendingToken and code are required' }, 400)
+  }
 
   const pending = await verifyPending2faToken(body.pendingToken, c.env)
   if (!pending) return c.json({ error: 'Invalid or expired token' }, 401)
@@ -375,6 +422,17 @@ auth.post('/2fa/email-otp/verify', async (c) => {
   if (await c.env.KV.get(KV.jtiDeny(pending.jti))) return c.json({ error: 'Token already used' }, 401)
   if (!(await check2faRateLimit(c.env, pending.sub)))
     return c.json({ error: 'Too many attempts. Try again later.' }, 429)
+
+  const T = tables(c.env)
+  const hasStronger2fa = await c.env.DB.prepare(
+    `SELECT 1 FROM ${T.totp_credentials} WHERE user_id = ?1
+     UNION SELECT 1 FROM ${T.passkey_credentials} WHERE user_id = ?1`
+  )
+    .bind(pending.sub)
+    .first()
+  if (hasStronger2fa) {
+    return c.json({ error: 'Email OTP is disabled while an authenticator app or passkey is configured' }, 403)
+  }
 
   const stored = await c.env.KV.get(KV.emailOtp(pending.sub))
 
@@ -392,7 +450,6 @@ auth.post('/2fa/email-otp/verify', async (c) => {
   await c.env.KV.put(KV.jtiDeny(pending.jti), '1', { expirationTtl: 10 * 60 })
   await reset2faAttempts(c.env, pending.sub)
 
-  const T = tables(c.env)
   const user = await c.env.DB.prepare(`SELECT * FROM ${T.users} WHERE id = ?1`).bind(pending.sub).first<UserRow>()
   if (!user) return c.json({ error: 'User not found' }, 404)
 
@@ -443,6 +500,19 @@ auth.post('/logout', async (c) => {
     const payload = await verifyRefreshToken(cookieToken, c.env)
     if (payload) await revokeRefreshToken(c.env, payload.jti)
   }
+  // Server-side revoke any Spark proxy session cookies present on logout so copied cookies cannot
+  // outlive the logout for up to 24 hours.
+  const sparkCookies: Array<[string | undefined, (t: string, e: Env) => Promise<{ jti: string } | null>]> = [
+    [getCookie(c, 'spark_ui_session'), verifySparkUiSessionToken],
+    [getCookie(c, 'spark_history_session'), verifyHistoryServerSessionToken],
+    [getCookie(c, SPARK_WORKER_SESSION_COOKIE), verifyWorkerUiSessionToken],
+    [getCookie(c, SPARK_MASTER_SESSION_COOKIE), verifyMasterUiSessionToken],
+  ]
+  for (const [raw, verify] of sparkCookies) {
+    if (!raw) continue
+    const session = await verify(raw, c.env)
+    if (session?.jti) await c.env.KV.put(KV.jtiDeny(session.jti), '1', { expirationTtl: SPARK_UI_SESSION_TTL })
+  }
   clearRefreshCookie(c, isSecure(c))
   clearSparkUiCookie(c, isSecure(c))
   clearSparkHistoryCookie(c, isSecure(c))
@@ -489,9 +559,12 @@ auth.post('/forgot-password', async (c) => {
 // ── POST /api/auth/reset-password ────────────────────────────────────────────
 
 auth.post('/reset-password', async (c) => {
-  const body = await c.req.json<{ token?: string; password?: string }>().catch(() => null)
-  if (!body?.token || !body.password) return c.json({ error: 'token and password are required' }, 400)
+  const body = await c.req.json<{ token?: unknown; password?: unknown }>().catch(() => null)
+  if (typeof body?.token !== 'string' || typeof body.password !== 'string' || !body.token || !body.password) {
+    return c.json({ error: 'token and password are required' }, 400)
+  }
   if (body.password.length < 8) return c.json({ error: 'Password must be at least 8 characters' }, 400)
+  if (body.password.length > 256) return c.json({ error: 'Password too long' }, 400)
 
   const userId = await c.env.KV.get(KV.passwordReset(body.token))
   if (!userId) return c.json({ error: 'Invalid or expired reset token' }, 400)
@@ -565,24 +638,29 @@ auth.post('/2fa/passkey/verify', async (c) => {
   if (!storedCred) return c.json({ error: 'Credential not found' }, 400)
 
   const expectedOrigin = resolveAppOrigin(c)
+  await c.env.KV.delete(KV.passkeyChallenge(pending.sub))
 
-  const verification = await verifyAuthenticationResponse({
-    response: body.credential as Parameters<typeof verifyAuthenticationResponse>[0]['response'],
-    expectedChallenge,
-    expectedOrigin,
-    expectedRPID: resolveRpID(c),
-    credential: {
-      id: storedCred.credential_id,
-      publicKey: isoBase64URL.toBuffer(storedCred.public_key),
-      counter: storedCred.sign_count,
-    },
-  })
+  let verification: Awaited<ReturnType<typeof verifyAuthenticationResponse>>
+  try {
+    verification = await verifyAuthenticationResponse({
+      response: body.credential as Parameters<typeof verifyAuthenticationResponse>[0]['response'],
+      expectedChallenge,
+      expectedOrigin,
+      expectedRPID: resolveRpID(c),
+      credential: {
+        id: storedCred.credential_id,
+        publicKey: isoBase64URL.toBuffer(storedCred.public_key),
+        counter: storedCred.sign_count,
+      },
+    })
+  } catch {
+    return c.json({ error: 'Verification failed' }, 400)
+  }
 
   if (!verification.verified || !verification.authenticationInfo) {
     return c.json({ error: 'Verification failed' }, 400)
   }
 
-  await c.env.KV.delete(KV.passkeyChallenge(pending.sub))
   await c.env.KV.put(KV.jtiDeny(pending.jti), '1', { expirationTtl: 10 * 60 })
   await reset2faAttempts(c.env, pending.sub)
   await c.env.DB.prepare(`UPDATE ${T.passkey_credentials} SET sign_count = ?1 WHERE id = ?2`)

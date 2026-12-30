@@ -1,4 +1,4 @@
-import { getAccessToken, clearSession, setSession, getCurrentUser } from './auth'
+import { clearClientSessionState, clearSession, getAccessToken, setAccessToken } from './auth'
 import type { ThemeColor } from './theme-color'
 import type {
   AdminDatabase,
@@ -58,6 +58,7 @@ async function authorizedFetch(path: string, init: RequestInit = {}, opts: ApiOp
       return retry
     }
     clearSession()
+    clearClientSessionState()
     window.location.href = '/login'
     throw new ApiError('Session expired', 401)
   }
@@ -104,9 +105,17 @@ export class SetupApiError extends ApiError {
 
 let refreshPromise: Promise<boolean> | null = null
 
-async function tryRefresh(): Promise<boolean> {
+// Single-flight refresh shared by `authorizedFetch` and `AuthProvider` (and coordinated across tabs
+// via Web Locks when available) so concurrent mount / 401 retries never race refresh-token rotation.
+export async function tryRefresh(): Promise<boolean> {
   if (refreshPromise) return refreshPromise
-  refreshPromise = doRefresh()
+  const run = async (): Promise<boolean> => {
+    if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+      return navigator.locks.request('zeta-auth-refresh', () => doRefresh())
+    }
+    return doRefresh()
+  }
+  refreshPromise = run()
   try {
     return await refreshPromise
   } finally {
@@ -122,10 +131,9 @@ async function doRefresh(): Promise<boolean> {
       headers: { 'Content-Type': 'application/json' },
     })
     if (!res.ok) return false
-    const data = (await res.json()) as { accessToken: string }
-    const user = getCurrentUser()
-    if (data.accessToken && user) {
-      setSession(data.accessToken, user)
+    const data = (await res.json()) as { accessToken?: string }
+    if (typeof data.accessToken === 'string' && data.accessToken) {
+      setAccessToken(data.accessToken)
       return true
     }
     return false
@@ -137,10 +145,14 @@ async function doRefresh(): Promise<boolean> {
 // ── Auth endpoints ─────────────────────────────────────────────────────────────
 
 export const authApi = {
-  registerStatus: () => apiFetch<{ enabled: boolean }>('/auth/register-status'),
+  registerStatus: () => apiFetch<{ enabled: boolean }>('/auth/register-status', {}, { noSessionRetry: true }),
 
   register: (body: { email: string; password: string; name: string }) =>
-    apiFetch<{ message: string }>('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
+    apiFetch<{ message: string }>(
+      '/auth/register',
+      { method: 'POST', body: JSON.stringify(body) },
+      { noSessionRetry: true }
+    ),
 
   login: async (body: { email: string; password: string }) => {
     // Use raw fetch to avoid apiFetch's 401→"Session expired" intercept:
@@ -212,7 +224,11 @@ export const authApi = {
   logout: () => fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }),
 
   forgotPassword: (body: { email: string }) =>
-    apiFetch<{ message: string }>('/auth/forgot-password', { method: 'POST', body: JSON.stringify(body) }),
+    apiFetch<{ message: string }>(
+      '/auth/forgot-password',
+      { method: 'POST', body: JSON.stringify(body) },
+      { noSessionRetry: true }
+    ),
 
   resetPassword: (body: { token: string; password: string }) =>
     apiFetch<{ message: string }>(
@@ -222,10 +238,18 @@ export const authApi = {
     ),
 
   verifyEmail: (token: string) =>
-    apiFetch<{ message: string }>(`/auth/verify-email?token=${encodeURIComponent(token)}`),
+    apiFetch<{ message: string }>(
+      `/auth/verify-email?token=${encodeURIComponent(token)}`,
+      {},
+      { noSessionRetry: true }
+    ),
 
   resendVerification: (body: { email: string }) =>
-    apiFetch<{ message: string }>('/auth/resend-verification', { method: 'POST', body: JSON.stringify(body) }),
+    apiFetch<{ message: string }>(
+      '/auth/resend-verification',
+      { method: 'POST', body: JSON.stringify(body) },
+      { noSessionRetry: true }
+    ),
 }
 
 // ── Profile endpoints ─────────────────────────────────────────────────────────
@@ -243,7 +267,11 @@ export const profileApi = {
   changePassword: (body: { currentPassword: string; newPassword: string }) =>
     apiFetch<{ message: string }>('/profile/change-password', { method: 'POST', body: JSON.stringify(body) }),
 
-  setupTotp: () => apiFetch<{ secret: string; uri: string }>('/profile/totp/setup', { method: 'POST' }),
+  setupTotp: (currentPassword: string) =>
+    apiFetch<{ secret: string; uri: string }>('/profile/totp/setup', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword }),
+    }),
   confirmTotp: (body: { code: string; name?: string }) =>
     apiFetch<{ message: string }>('/profile/totp/confirm', { method: 'POST', body: JSON.stringify(body) }),
   deleteTotp: (id: string, currentPassword: string) =>
@@ -256,8 +284,11 @@ export const profileApi = {
   updateRunSettings: (body: { run_limit: number | null }) =>
     apiFetch<RunSettings>('/profile/run-settings', { method: 'PUT', body: JSON.stringify(body) }),
 
-  passkeyRegisterOptions: () =>
-    apiFetch<Record<string, unknown>>('/profile/passkey/register/options', { method: 'POST' }),
+  passkeyRegisterOptions: (currentPassword: string) =>
+    apiFetch<Record<string, unknown>>('/profile/passkey/register/options', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword }),
+    }),
   passkeyRegisterVerify: (body: unknown) =>
     apiFetch<{ message: string }>('/profile/passkey/register/verify', { method: 'POST', body: JSON.stringify(body) }),
   deletePasskey: (id: string, currentPassword: string) =>
@@ -355,6 +386,13 @@ async function* readNdjson(stream: ReadableStream<Uint8Array>): AsyncGenerator<B
   const reader = stream.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
+  const parseLine = (raw: string): BatchEvent => {
+    try {
+      return JSON.parse(raw) as BatchEvent
+    } catch {
+      throw new ApiError('Malformed response stream', 502)
+    }
+  }
   try {
     for (;;) {
       const { done, value } = await reader.read()
@@ -363,11 +401,11 @@ async function* readNdjson(stream: ReadableStream<Uint8Array>): AsyncGenerator<B
       const lines = buffer.split('\n')
       buffer = lines.pop() ?? ''
       for (const line of lines) {
-        if (line.trim()) yield JSON.parse(line) as BatchEvent
+        if (line.trim()) yield parseLine(line)
       }
     }
     buffer += decoder.decode()
-    if (buffer.trim()) yield JSON.parse(buffer) as BatchEvent
+    if (buffer.trim()) yield parseLine(buffer)
   } finally {
     reader.releaseLock()
   }

@@ -1,5 +1,5 @@
 import { AlertCircle, CircleSlash, ExternalLink, FileText, Loader2, RefreshCw, X } from 'lucide-react'
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useLivyBatches } from '../hooks/useLivyBatches'
 import { useLocale } from '../hooks/useLocale'
@@ -41,14 +41,18 @@ export default function SparkJobsPage() {
     }
   }, [id])
 
+  const logReqRef = useRef(0)
+
   const loadDriverLog = async (batchId: string | number) => {
     if (!id) return
+    const seq = ++logReqRef.current
     setActiveBatchId(batchId)
     setLogLoading(true)
     setLogError('')
     setLogTruncated(false)
     try {
       const res = await livyApi.getBatchLog(id, batchId, { size: 100 })
+      if (seq !== logReqRef.current) return
       let lines = res.log || []
       // An archived body (terminal batch) is already the tail, so no second tail fetch is needed.
       if (!res.archived && !res.truncated && typeof res.total === 'number' && res.total > 100) {
@@ -56,19 +60,22 @@ export default function SparkJobsPage() {
           from: Math.max(0, res.total - 100),
           size: 100,
         })
+        if (seq !== logReqRef.current) return
         lines = tail.log || []
       }
       setLogLines(lines)
       setLogTruncated(res.truncated === true)
     } catch (err) {
+      if (seq !== logReqRef.current) return
       setLogError(err instanceof Error ? err.message : t('errors.generic'))
     } finally {
-      setLogLoading(false)
+      if (seq === logReqRef.current) setLogLoading(false)
     }
   }
 
   const toggleLog = (batchId: string | number) => {
     if (activeBatchId === batchId) {
+      logReqRef.current++
       setActiveBatchId(null)
     } else {
       loadDriverLog(batchId)

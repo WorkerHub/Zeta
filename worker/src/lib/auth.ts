@@ -143,6 +143,9 @@ export const WORKER_UI_SESSION_TTL = 24 * 3600 // 24 hours
 export const MASTER_UI_SESSION_TTL = 24 * 3600 // 24 hours
 
 async function hmacKey(secret: string): Promise<CryptoKey> {
+  if (typeof secret !== 'string' || secret.trim().length === 0 || secret.trim().endsWith('_PLACEHOLDER')) {
+    throw new Error('JWT_SECRET is not configured')
+  }
   return crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
     'sign',
     'verify',
@@ -182,29 +185,25 @@ async function verifyJwt<T extends RegisteredClaims>(token: string, env: JwtEnv,
   try {
     const headerObj = JSON.parse(new TextDecoder().decode(b64urlDecode(header))) as { alg?: string }
     if (headerObj.alg !== 'HS256') return null
+    const sigBytes = b64urlDecode(sig)
+    const key = await hmacKey(env.JWT_SECRET)
+    const valid = await crypto.subtle.verify('HMAC', key, sigBytes, new TextEncoder().encode(`${header}.${body}`))
+    if (!valid) return null
+    const payload = JSON.parse(new TextDecoder().decode(b64urlDecode(body))) as T & { exp?: unknown; iat?: unknown }
+    if (typeof payload.exp !== 'number' || payload.exp < Math.floor(Date.now() / 1000)) return null
+    const audience = jwtAudience(env)
+    if (payload.iss !== audience || payload.aud !== audience) {
+      const legacy =
+        payload.iss === undefined &&
+        payload.aud === undefined &&
+        typeof payload.iat === 'number' &&
+        payload.iat < legacyBefore
+      if (!legacy) return null
+    }
+    return payload
   } catch {
     return null
   }
-  const key = await hmacKey(env.JWT_SECRET)
-  const valid = await crypto.subtle.verify(
-    'HMAC',
-    key,
-    b64urlDecode(sig),
-    new TextEncoder().encode(`${header}.${body}`)
-  )
-  if (!valid) return null
-  const payload = JSON.parse(new TextDecoder().decode(b64urlDecode(body))) as T & { exp?: number; iat?: number }
-  if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) return null
-  const audience = jwtAudience(env)
-  if (payload.iss !== audience || payload.aud !== audience) {
-    const legacy =
-      payload.iss === undefined &&
-      payload.aud === undefined &&
-      typeof payload.iat === 'number' &&
-      payload.iat < legacyBefore
-    if (!legacy) return null
-  }
-  return payload
 }
 
 export async function createAccessToken(userId: string, role: 'admin' | 'member', env: JwtEnv): Promise<string> {

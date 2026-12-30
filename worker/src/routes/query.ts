@@ -1,5 +1,5 @@
 import { type Context, Hono } from 'hono'
-import { appDbWriteTargetError, appInternalTables, capAppDbPermission } from '../lib/app-db-guard'
+import { appDbReadTargetError, appDbWriteTargetError, appInternalTables, capAppDbPermission } from '../lib/app-db-guard'
 import { type QueryTarget, resolveQueryTarget } from '../lib/bindings'
 import { D1HttpError, isAppDb, queryD1Http } from '../lib/d1-http'
 import { now, tables } from '../lib/db'
@@ -350,6 +350,10 @@ function resolveSessionDatabase(
   if (typeof raw !== 'string') return { ok: false, error: 'sessionDatabase must be a string' }
   const value = raw.trim()
   if (!value) return { ok: true, value: null }
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code <= 0x1f || code === 0x7f) return { ok: false, error: 'sessionDatabase contains invalid characters' }
+  }
   if (value.length > MAX_SESSION_DATABASE_LENGTH) return { ok: false, error: 'sessionDatabase is too long' }
   if (dialectOf(db) !== 'mysql') {
     return { ok: false, error: 'sessionDatabase is only supported for MySQL databases' }
@@ -368,9 +372,20 @@ function applyAppDbGuards(env: Env, db: DatabaseRow, permission: Permission): Pe
 
 // The internal-table half of the guardrail for one already-classified statement. Only call it
 // when the target is the application database; returns the rejection message or null.
-function appDbStatementError(env: Env, db: DatabaseRow, kind: SqlClass, sql: string): string | null {
-  if (!isAppDb(env, db.cf_database_id) || !isWriteClass(kind)) return null
-  return appDbWriteTargetError(sql, appInternalTables(env))
+// - Writes targeting internal tables (or unresolvable targets) are rejected for everyone, admin included.
+// - Reads targeting internal tables (or sqlite_master / quoted identifiers) are restricted to admins.
+function appDbStatementError(
+  env: Env,
+  db: DatabaseRow,
+  kind: SqlClass,
+  sql: string,
+  role: 'admin' | 'member'
+): string | null {
+  if (!isAppDb(env, db.cf_database_id)) return null
+  const internal = appInternalTables(env)
+  if (isWriteClass(kind)) return appDbWriteTargetError(sql, internal)
+  if (role !== 'admin') return appDbReadTargetError(sql, internal)
+  return null
 }
 
 // ── Execution registration and cancellation ───────────────────────────────────
@@ -515,7 +530,7 @@ query.post('/', async (c) => {
 
   const denied = checkSqlAccess(kind, permission)
   if (denied) return c.json({ error: denied }, kind === 'multiple' || kind === 'empty' ? 400 : 403)
-  const appDbDenied = appDbStatementError(c.env, db, kind, runSql)
+  const appDbDenied = appDbStatementError(c.env, db, kind, runSql, role)
   if (appDbDenied) return c.json({ error: appDbDenied }, 403)
 
   // The request's own session state is checked before the target is resolved: an unusable value is a
@@ -606,6 +621,7 @@ query.post('/', async (c) => {
       )
         .bind(uuid(), userId, db.id, sql, duration, rowCount, errorMsg, now())
         .run()
+        .catch((err) => console.error('query_history insert failed:', err instanceof Error ? err.message : String(err)))
     )
 
     // Save the run under its notebook (non-blocking)
@@ -632,7 +648,7 @@ query.post('/', async (c) => {
           cancelled,
           durationMs: duration,
           executedAt,
-        })
+        }).catch((err) => console.error('saveRun failed:', err instanceof Error ? err.message : String(err)))
       )
     }
 
@@ -762,7 +778,7 @@ query.post('/batch', async (c) => {
     const kind = classifySql(translated.sql, dialect)
     const denied = checkSqlAccess(kind, permission)
     if (denied) return denied
-    return appDbStatementError(c.env, db, kind, translated.sql)
+    return appDbStatementError(c.env, db, kind, translated.sql, role)
   }
   const runsAny = statements.some((x) => {
     const sql = x.trim()
@@ -773,7 +789,7 @@ query.post('/batch', async (c) => {
   if (notebook instanceof Response) return notebook
 
   // Registered before the target opens (see the single-statement path).
-  if (execution) {
+  if (execution && runsAny) {
     const taken = await registerExecution(c, {
       id: execution,
       userId,
@@ -786,17 +802,19 @@ query.post('/batch', async (c) => {
 
   const executedAt = Date.now()
 
-  let executor: Executor
-  try {
-    executor = await openExecutor(c.env, db, resolved.target, {
-      session: sparkSession,
-      sessionDatabase: session.value,
-      execution: execution ?? undefined,
-      config: config ?? undefined,
-    })
-  } catch (err) {
-    if (execution) await finishExecution(c.env, execution, 'error')
-    return openExecutorError(c, err)
+  let executor: Executor | null = null
+  if (runsAny) {
+    try {
+      executor = await openExecutor(c.env, db, resolved.target, {
+        session: sparkSession,
+        sessionDatabase: session.value,
+        execution: execution ?? undefined,
+        config: config ?? undefined,
+      })
+    } catch (err) {
+      if (execution) await finishExecution(c.env, execution, 'error').catch(() => {})
+      return openExecutorError(c, err)
+    }
   }
 
   // The run's id is decided before the stream starts so the `started` event can name it; the run is
@@ -805,7 +823,28 @@ query.post('/batch', async (c) => {
   const runId = notebook?.seq != null ? uuid() : null
 
   const encoder = new TextEncoder()
+  let streamClosed = false
   const stream = new ReadableStream<Uint8Array>({
+    cancel() {
+      streamClosed = true
+      if (execution && runsAny) {
+        c.executionCtx.waitUntil(
+          requestExecutionCancel(c.env, execution, userId)
+            .then((outcome) =>
+              outcome.found && outcome.state === 'cancelled' && outcome.dispatched
+                ? dispatchCancel(c.env, {
+                    id: execution,
+                    userId: outcome.userId,
+                    databaseId: outcome.databaseId,
+                    kind: outcome.kind,
+                    handle: outcome.handle,
+                  })
+                : undefined
+            )
+            .catch(() => {})
+        )
+      }
+    },
     async start(controller) {
       let cancelled = false
       let failed = false
@@ -817,7 +856,12 @@ query.post('/batch', async (c) => {
       const statementCount = statements.filter((x) => x.trim()).length
 
       const emit = (event: BatchStreamEvent) => {
-        controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
+        if (streamClosed) return
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
+        } catch {
+          streamClosed = true
+        }
       }
 
       try {
@@ -864,7 +908,7 @@ query.post('/batch', async (c) => {
             halted = true
             break
           }
-          const appDbDenied = appDbStatementError(c.env, db, kind, runSql)
+          const appDbDenied = appDbStatementError(c.env, db, kind, runSql, role)
           if (appDbDenied) {
             const entry = { sql, results: [], duration_ms: 0, error: appDbDenied }
             results.push(entry)
@@ -882,7 +926,7 @@ query.post('/batch', async (c) => {
           let truncated = false
 
           try {
-            const executed = await executor.run(runSql, kind)
+            const executed = await executor!.run(runSql, kind)
             stmtResult = executed.results
             changes = executed.changes
             truncated = executed.truncated
@@ -919,6 +963,9 @@ query.post('/batch', async (c) => {
             )
               .bind(uuid(), userId, db.id, sql, duration, rowCount, errorMsg ?? null, now())
               .run()
+              .catch((err) =>
+                console.error('query_history insert failed:', err instanceof Error ? err.message : String(err))
+              )
           )
 
           const entry = { sql, results: stmtResult, duration_ms: duration } as BatchStatementResult
@@ -960,21 +1007,25 @@ query.post('/batch', async (c) => {
               cancelled,
               durationMs: Date.now() - executedAt,
               executedAt,
-            })
+            }).catch((err) => console.error('saveRun failed:', err instanceof Error ? err.message : String(err)))
           )
         }
 
         emit({ type: 'done', halted, cancelled })
-        controller.close()
+        if (!streamClosed) {
+          try {
+            controller.close()
+          } catch {}
+        }
       } finally {
         // The response is already finished when the stream closes: keep the executor release and the
         // execution's final state alive through waitUntil, exactly like the history and saveRun work
         // above — a Workers isolate may otherwise be reclaimed as soon as the body ends.
         c.executionCtx.waitUntil(
           (async () => {
-            await executor.close()
-            if (execution) {
-              await finishExecution(c.env, execution, cancelled ? 'cancelled' : failed ? 'error' : 'ok')
+            if (executor) await executor.close().catch(() => {})
+            if (execution && runsAny) {
+              await finishExecution(c.env, execution, cancelled ? 'cancelled' : failed ? 'error' : 'ok').catch(() => {})
             }
           })()
         )

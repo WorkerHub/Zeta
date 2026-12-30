@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { isoBase64URL } from '@simplewebauthn/server/helpers'
+import { hashPassword } from '../../lib/auth'
 import { KV } from '../../lib/kv'
 import type { UserRow, PasskeyCredentialRow } from '../../types'
 import { bearer, callWorker, fakeD1, fakeEnv, postJson } from './fakes'
@@ -37,10 +38,11 @@ vi.mock('@simplewebauthn/server', async (importOriginal) => {
 
 describe('Passkey Discoverable Registration Options', () => {
   it('enforces residentKey: required and userVerification: required in registration options', async () => {
+    const passwordHash = await hashPassword('secret-pass-123')
     const user: UserRow = {
       id: 'u-reg-1',
       email: 'resident@example.com',
-      password_hash: 'hash',
+      password_hash: passwordHash,
       name: 'Resident User',
       role: 'member',
       email_verified: 1,
@@ -49,16 +51,20 @@ describe('Passkey Discoverable Registration Options', () => {
       updated_at: 0,
     }
     const { db } = fakeD1((sql) => {
+      if (sql.includes('SELECT email, password_hash FROM users')) {
+        return { email: user.email, password_hash: user.password_hash }
+      }
       if (sql.includes('SELECT id, email, name FROM users')) return { id: user.id, email: user.email, name: user.name }
       if (sql.includes('SELECT credential_id FROM passkey_credentials')) return [{ credential_id: 'existing-cred-1' }]
       return null
     })
     const env = fakeEnv({ DB: db })
-    const headers = { ...(await bearer(env, user.id)), 'Content-Type': 'application/json' }
-    const res = await callWorker(env, '/api/profile/passkey/register/options', {
-      method: 'POST',
-      headers,
-    })
+    const headers = await bearer(env, user.id)
+    const res = await callWorker(
+      env,
+      '/api/profile/passkey/register/options',
+      postJson({ currentPassword: 'secret-pass-123' }, { headers })
+    )
     expect(res.status).toBe(200)
     const options = (await res.json()) as Record<string, unknown>
     expect(options.authenticatorSelection).toMatchObject({

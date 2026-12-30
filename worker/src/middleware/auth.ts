@@ -8,6 +8,7 @@ import {
   verifyWorkerUiSessionToken,
 } from '../lib/auth'
 import { KV } from '../lib/kv'
+import { matchesMount } from '../lib/spark-proxy-guard'
 import {
   SPARK_MASTER_MOUNT,
   SPARK_MASTER_SESSION_COOKIE,
@@ -21,12 +22,12 @@ type Ctx = Context<{ Bindings: Env; Variables: Variables }>
 // Returns the verified payload, or null if the token is invalid or was issued before the
 // user's sessions were invalidated (password/role/email change, deletion).
 async function authenticate(c: Ctx) {
-  const isSparkUi = c.req.path.startsWith('/spark-ui')
+  const isSparkUi = matchesMount(c.req.path, '/spark-ui')
   if (isSparkUi) {
     const cookie = getCookie(c, 'spark_ui_session')
     if (cookie) {
       const session = await verifySparkUiSessionToken(cookie, c.env)
-      if (session) {
+      if (session && !(await c.env.KV.get(KV.jtiDeny(session.jti)))) {
         const invalidatedAt = await c.env.KV.get(KV.sessionInvalidatedAt(session.sub))
         if (!invalidatedAt || session.iat > parseInt(invalidatedAt, 10)) {
           return {
@@ -42,12 +43,12 @@ async function authenticate(c: Ctx) {
     }
   }
 
-  const isSparkHistory = c.req.path.startsWith('/spark-history')
+  const isSparkHistory = matchesMount(c.req.path, '/spark-history')
   if (isSparkHistory) {
     const cookie = getCookie(c, 'spark_history_session')
     if (cookie) {
       const session = await verifyHistoryServerSessionToken(cookie, c.env)
-      if (session) {
+      if (session && !(await c.env.KV.get(KV.jtiDeny(session.jti)))) {
         const invalidatedAt = await c.env.KV.get(KV.sessionInvalidatedAt(session.sub))
         if (!invalidatedAt || session.iat > parseInt(invalidatedAt, 10)) {
           return {
@@ -63,12 +64,12 @@ async function authenticate(c: Ctx) {
     }
   }
 
-  const isSparkWorker = c.req.path.startsWith(SPARK_WORKER_MOUNT)
+  const isSparkWorker = matchesMount(c.req.path, SPARK_WORKER_MOUNT)
   if (isSparkWorker) {
     const cookie = getCookie(c, SPARK_WORKER_SESSION_COOKIE)
     if (cookie) {
       const session = await verifyWorkerUiSessionToken(cookie, c.env)
-      if (session) {
+      if (session && !(await c.env.KV.get(KV.jtiDeny(session.jti)))) {
         const invalidatedAt = await c.env.KV.get(KV.sessionInvalidatedAt(session.sub))
         if (!invalidatedAt || session.iat > parseInt(invalidatedAt, 10)) {
           return {
@@ -84,12 +85,12 @@ async function authenticate(c: Ctx) {
     }
   }
 
-  const isSparkMaster = c.req.path.startsWith(SPARK_MASTER_MOUNT)
+  const isSparkMaster = matchesMount(c.req.path, SPARK_MASTER_MOUNT)
   if (isSparkMaster) {
     const cookie = getCookie(c, SPARK_MASTER_SESSION_COOKIE)
     if (cookie) {
       const session = await verifyMasterUiSessionToken(cookie, c.env)
-      if (session) {
+      if (session && !(await c.env.KV.get(KV.jtiDeny(session.jti)))) {
         const invalidatedAt = await c.env.KV.get(KV.sessionInvalidatedAt(session.sub))
         if (!invalidatedAt || session.iat > parseInt(invalidatedAt, 10)) {
           return {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { sparkProfilesApi } from '../lib/api'
 import {
   readSelectedProfiles,
@@ -67,11 +67,17 @@ export function useSparkProfiles(databaseId: string | null) {
     [databaseId]
   )
 
+  const reqSeqRef = useRef(0)
+
   const reload = useCallback(() => {
     if (!databaseId) return
+    const seq = ++reqSeqRef.current
     sparkProfilesApi
       .list(databaseId)
-      .then((res) => setProfiles(res.results))
+      .then((res) => {
+        if (seq !== reqSeqRef.current) return
+        setProfiles(res.results)
+      })
       .catch(() => {})
   }, [databaseId])
 

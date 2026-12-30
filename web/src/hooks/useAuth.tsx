@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react'
 import type { User } from '../types'
-import { setSession, clearSession, getCurrentUser } from '../lib/auth'
-import { profileApi, authApi } from '../lib/api'
+import { clearClientSessionState, clearSession, getCurrentUser, setCurrentUser, setSession } from '../lib/auth'
+import { profileApi, authApi, tryRefresh } from '../lib/api'
 
 interface AuthContext {
   user: User | null
@@ -12,6 +12,32 @@ interface AuthContext {
 }
 
 const Ctx = createContext<AuthContext | null>(null)
+
+// Shared single-flight restore promise so React StrictMode double-mount never triggers two
+// concurrent POST /api/auth/refresh rotations.
+let bootRefreshPromise: Promise<User | null> | null = null
+
+async function restoreSessionOnce(): Promise<User | null> {
+  if (bootRefreshPromise) return bootRefreshPromise
+  bootRefreshPromise = (async () => {
+    try {
+      const ok = await tryRefresh()
+      if (!ok) {
+        clearSession()
+        return null
+      }
+      const me = await profileApi.me()
+      setCurrentUser(me)
+      return me
+    } catch {
+      clearSession()
+      return null
+    } finally {
+      bootRefreshPromise = null
+    }
+  })()
+  return bootRefreshPromise
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(getCurrentUser())
@@ -25,32 +51,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     await authApi.logout().catch(() => {})
     clearSession()
+    clearClientSessionState()
     setUser(null)
     window.location.href = '/login'
   }, [])
 
   const refresh = useCallback(async () => {
-    try {
-      const data = await fetch('/api/auth/refresh', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-      }).then((r) => (r.ok ? (r.json() as Promise<{ accessToken: string }>) : null))
-
-      if (!data) {
-        clearSession()
-        setUser(null)
-        return
-      }
-
-      setSession(data.accessToken, getCurrentUser() ?? ({ id: '', email: '', name: '', role: 'member' } as User))
-      const me = await profileApi.me()
-      setSession(data.accessToken, me)
-      setUser(me)
-    } catch {
-      clearSession()
-      setUser(null)
-    }
+    const me = await restoreSessionOnce()
+    setUser(me)
   }, [])
 
   // On mount: try to restore session via refresh cookie
@@ -59,8 +67,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLoading(false)
       return
     }
-    refresh().finally(() => setLoading(false))
-  }, [refresh])
+    let active = true
+    restoreSessionOnce()
+      .then((me) => {
+        if (active) setUser(me)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   return <Ctx.Provider value={{ user, loading, login, logout, refresh }}>{children}</Ctx.Provider>
 }

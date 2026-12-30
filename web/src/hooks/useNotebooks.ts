@@ -6,6 +6,37 @@ const ACTIVE_NOTEBOOK_KEY = 'zeta_active_notebook'
 const DEBOUNCE_MS = 1500
 const MAX_NOTEBOOKS = 20
 
+function readStoredActiveId(): string | null {
+  try {
+    return localStorage.getItem(ACTIVE_NOTEBOOK_KEY)
+  } catch {
+    return null
+  }
+}
+
+function writeStoredActiveId(id: string) {
+  try {
+    localStorage.setItem(ACTIVE_NOTEBOOK_KEY, id)
+  } catch {}
+}
+
+// Single-flight boot loader so React StrictMode double-mount never creates duplicate default notebooks.
+let initialLoadPromise: Promise<Notebook[]> | null = null
+function loadInitialNotebooks(): Promise<Notebook[]> {
+  if (initialLoadPromise) return initialLoadPromise
+  initialLoadPromise = notebooksApi
+    .list()
+    .then(async ({ results }) => {
+      if (results.length > 0) return results
+      const created = await notebooksApi.create({})
+      return [created]
+    })
+    .finally(() => {
+      initialLoadPromise = null
+    })
+  return initialLoadPromise
+}
+
 export function useNotebooks() {
   const [notebooks, setNotebooks] = useState<Notebook[]>([])
   const [activeId, setActiveIdState] = useState<string | null>(null)
@@ -33,26 +64,29 @@ export function useNotebooks() {
   }, [])
 
   useEffect(() => {
-    notebooksApi
-      .list()
-      .then(async ({ results }) => {
-        let nbs = results
-        if (nbs.length === 0) {
-          const created = await notebooksApi.create({})
-          nbs = [created]
-        }
+    let active = true
+    loadInitialNotebooks()
+      .then((nbs) => {
+        if (!active) return
         setNotebooks(nbs)
-        const stored = localStorage.getItem(ACTIVE_NOTEBOOK_KEY)
+        const stored = readStoredActiveId()
         const validId = stored && nbs.some((n) => n.id === stored) ? stored : (nbs[0]?.id ?? null)
         setActiveIdState(validId)
       })
-      .catch(() => setLoadError(true))
-      .finally(() => setLoading(false))
+      .catch(() => {
+        if (active) setLoadError(true)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
   }, [])
 
   const setActiveId = useCallback((id: string) => {
     setActiveIdState(id)
-    localStorage.setItem(ACTIVE_NOTEBOOK_KEY, id)
+    writeStoredActiveId(id)
   }, [])
 
   const createNotebook = useCallback(async () => {
@@ -63,10 +97,6 @@ export function useNotebooks() {
   }, [setActiveId])
 
   const deleteNotebook = useCallback(async (id: string) => {
-    const current = notebooksRef.current
-    const deletedIdx = current.findIndex((n) => n.id === id)
-    const remaining = current.filter((n) => n.id !== id)
-
     // Clear any pending debounce before the API call to avoid a 404 race
     const timer = debounceTimers.current.get(id)
     if (timer) {
@@ -76,14 +106,18 @@ export function useNotebooks() {
 
     await notebooksApi.delete(id)
 
-    setNotebooks((prev) => prev.filter((n) => n.id !== id).map((n, i) => ({ ...n, position: i })))
+    let nextActive: string | null = null
+    setNotebooks((prev) => {
+      const deletedIdx = prev.findIndex((n) => n.id === id)
+      const remaining = prev.filter((n) => n.id !== id).map((n, i) => ({ ...n, position: i }))
+      nextActive = remaining[Math.max(0, deletedIdx - 1)]?.id ?? null
+      return remaining
+    })
 
     setActiveIdState((prev) => {
       if (prev !== id) return prev
-      const next = remaining[Math.max(0, deletedIdx - 1)]
-      const newId = next?.id ?? null
-      if (newId) localStorage.setItem(ACTIVE_NOTEBOOK_KEY, newId)
-      return newId
+      if (nextActive) writeStoredActiveId(nextActive)
+      return nextActive
     })
   }, [])
 

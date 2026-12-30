@@ -85,3 +85,15 @@ describe('POST /api/profile/change-password', () => {
     expect(calls.filter((c) => c.sql.startsWith('UPDATE users SET password_hash'))).toHaveLength(1)
   })
 })
+
+describe.each([
+  ['TOTP setup', '/api/profile/totp/setup'],
+  ['passkey registration options', '/api/profile/passkey/register/options'],
+])('enrolling %s requires password re-verification', (_, path) => {
+  it('rejects missing or wrong currentPassword', async () => {
+    const { env } = profileEnv()
+    const headers = await bearer(env, 'u1')
+    expect((await callWorker(env, path, { method: 'POST', headers })).status).toBe(400)
+    expect((await callWorker(env, path, postJson({ currentPassword: 'wrong' }, { headers }))).status).toBe(403)
+  })
+})

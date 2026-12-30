@@ -1,9 +1,11 @@
 import { type Context, Hono } from 'hono'
+import { checkRateLimit } from '../lib/auth'
 import { now, tables } from '../lib/db'
 import {
   DOWNLOAD_URL_TTL_SECONDS,
   MAX_JAR_BYTES,
   UPLOAD_URL_TTL_SECONDS,
+  deleteJarObject,
   findReusableUpload,
   headJarObject,
   insertJarUpload,
@@ -42,6 +44,8 @@ const recordDto = (row: SparkJarUploadRow) => ({
 })
 
 const OVER_LIMIT_ERROR = '文件超过 100MB 上限，请改走 Cbox 或白名单目录。'
+const MAX_ACTIVE_UPLOADS_PER_USER = 50
+const MAX_ACTIVE_BYTES_PER_USER = 500 * 1024 * 1024
 
 function r2Unconfigured(c: Ctx) {
   return c.json({ error: 'jar upload is not configured' }, 503)
@@ -52,7 +56,8 @@ jars.get('/uploads', async (c) => {
   const rows = await c.env.DB.prepare(
     `SELECT id, filename, size_bytes, expires_at, created_at FROM ${T.spark_jar_uploads}
      WHERE user_id = ?1 AND expires_at > ?2
-     ORDER BY created_at DESC`
+     ORDER BY created_at DESC
+     LIMIT 100`
   )
     .bind(c.get('userId'), now())
     .all<{ id: string; filename: string; size_bytes: number; expires_at: number; created_at: number }>()
@@ -61,6 +66,11 @@ jars.get('/uploads', async (c) => {
 
 jars.post('/uploads', async (c) => {
   if (!r2Configured(c.env)) return r2Unconfigured(c)
+
+  const userId = c.get('userId')
+  if (!(await checkRateLimit(c.env, `jar-upload:${userId}`, 30, 3600))) {
+    return c.json({ error: 'Too many upload requests. Try again later.' }, 429)
+  }
 
   const body = await c.req.json<{ filename?: unknown; size?: unknown; sha256?: unknown }>().catch(() => null)
   if (!body) return c.json({ error: 'Invalid body' }, 400)
@@ -77,14 +87,29 @@ jars.post('/uploads', async (c) => {
   }
 
   // 同账号同哈希未过期且对象仍存在 → 复用，跳过传输。
-  const reusable = await findReusableUpload(c.env, c.get('userId'), body.sha256)
+  const reusable = await findReusableUpload(c.env, userId, body.sha256)
   if (reusable) {
     const head = await headJarObject(c.env, reusable.key)
-    if (head.exists) return c.json({ reused: true, record: recordDto(reusable) })
+    if (head.exists && head.size <= MAX_JAR_BYTES) return c.json({ reused: true, record: recordDto(reusable) })
   }
 
-  const key = makeJarKey(filename)
-  const uploadUrl = await signJarUrl(c.env, 'PUT', key, UPLOAD_URL_TTL_SECONDS)
+  // Per-user active upload count and storage quota
+  const T = tables(c.env)
+  const usage = await c.env.DB.prepare(
+    `SELECT COUNT(*) AS count, COALESCE(SUM(size_bytes), 0) AS bytes FROM ${T.spark_jar_uploads}
+     WHERE user_id = ?1 AND expires_at > ?2`
+  )
+    .bind(userId, now())
+    .first<{ count: number; bytes: number }>()
+  if (
+    (usage?.count ?? 0) >= MAX_ACTIVE_UPLOADS_PER_USER ||
+    (usage?.bytes ?? 0) + body.size > MAX_ACTIVE_BYTES_PER_USER
+  ) {
+    return c.json({ error: 'Upload quota exceeded' }, 429)
+  }
+
+  const key = makeJarKey(filename, userId)
+  const uploadUrl = await signJarUrl(c.env, 'PUT', key, UPLOAD_URL_TTL_SECONDS, body.size)
   if (!uploadUrl) return r2Unconfigured(c)
   return c.json({ reused: false, upload_url: uploadUrl, key })
 })
@@ -92,13 +117,14 @@ jars.post('/uploads', async (c) => {
 jars.post('/uploads/complete', async (c) => {
   if (!r2Configured(c.env)) return r2Unconfigured(c)
 
+  const userId = c.get('userId')
   const body = await c.req
     .json<{ key?: unknown; filename?: unknown; size?: unknown; sha256?: unknown }>()
     .catch(() => null)
   if (!body) return c.json({ error: 'Invalid body' }, 400)
 
-  if (typeof body.key !== 'string' || !isValidJarKey(body.key)) {
-    return c.json({ error: 'key must start with uploads/' }, 400)
+  if (typeof body.key !== 'string' || !isValidJarKey(body.key, userId)) {
+    return c.json({ error: 'key is invalid' }, 400)
   }
   const filename = typeof body.filename === 'string' ? body.filename.trim() : ''
   if (!isSafeJarFilename(filename)) return c.json({ error: 'filename is invalid' }, 400)
@@ -108,15 +134,19 @@ jars.post('/uploads/complete', async (c) => {
 
   const head = await headJarObject(c.env, body.key)
   if (!head.exists) return c.json({ error: 'object not found' }, 404)
-  if (head.size > MAX_JAR_BYTES) return c.json({ error: OVER_LIMIT_ERROR }, 413)
+  if (head.size > MAX_JAR_BYTES) {
+    await deleteJarObject(c.env, body.key)
+    return c.json({ error: OVER_LIMIT_ERROR }, 413)
+  }
 
   const row = await insertJarUpload(c.env, {
-    userId: c.get('userId'),
+    userId,
     key: body.key,
     filename,
     sizeBytes: head.size,
     sha256: body.sha256,
   })
+  if (!row) return c.json({ error: 'Upload key already registered' }, 409)
   return c.json(recordDto(row), 201)
 })
 
@@ -132,6 +162,10 @@ jars.post('/uploads/:id/sign', async (c) => {
   if (row.expires_at <= now()) return c.json({ error: 'expired' }, 410)
   const head = await headJarObject(c.env, row.key)
   if (!head.exists) return c.json({ error: 'expired' }, 410)
+  if (head.size > MAX_JAR_BYTES) {
+    await deleteJarObject(c.env, row.key)
+    return c.json({ error: OVER_LIMIT_ERROR }, 413)
+  }
 
   const downloadUrl = await signJarUrl(c.env, 'GET', row.key, DOWNLOAD_URL_TTL_SECONDS)
   if (!downloadUrl) return r2Unconfigured(c)

@@ -16,7 +16,7 @@ export const DEFAULT_TABLE_PREFIX = 'zeta'
 export function tablePrefix(env: Pick<Env, 'TABLE_PREFIX'>): string {
   if (env.TABLE_PREFIX === '') return ''
   const p = `${env.TABLE_PREFIX ?? DEFAULT_TABLE_PREFIX}_`
-  if (!/^[A-Za-z0-9_]+$/.test(p)) throw new Error('TABLE_PREFIX contains invalid characters')
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(p)) throw new Error('TABLE_PREFIX contains invalid characters')
   return p
 }
 

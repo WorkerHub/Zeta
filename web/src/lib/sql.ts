@@ -1,106 +1,187 @@
+import type { DbKind } from '../types'
+
 // Rows a read statement returns at most; the server caps it in the SQL itself (worker MAX_RESULT_ROWS)
 export const MAX_RESULT_ROWS = 5000
 
+const PG_DOLLAR_QUOTE = /\$(?:[A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/y
+
+function pgDollarQuoteEnd(sql: string, start: number): number | null {
+  PG_DOLLAR_QUOTE.lastIndex = start
+  const match = PG_DOLLAR_QUOTE.exec(sql)
+  if (!match) return null
+  const end = sql.indexOf(match[0], start + match[0].length)
+  return end === -1 ? sql.length : end + match[0].length
+}
+
 /**
- * Split a SQL string into individual statements on `;`, ignoring semicolons
- * inside single-quoted strings (`''` escape), line comments (`--`), and
- * block comments (`/* *\/`). Filters empty/whitespace-only results.
+ * Split a SQL string into individual executable statements on `;`, matching the backend dialect
+ * tokenizer (`worker/src/lib/sql-guard.ts`): handles PostgreSQL nested block comments, dollar-quoted
+ * strings (`$$...$$`, `$tag$...$tag$`), `E'...'` escape strings; MySQL `#` comments, `--` whitespace
+ * rule, and backslash escapes; Spark raw strings (`r'...'`/`R"..."`) and backslash escapes; SQLite
+ * `[...]` bracket identifiers; doubled quotes/backticks; and drops empty or comment-only segments.
  */
-export function splitSqlStatements(sql: string): string[] {
+export function splitSqlStatements(sql: string, dialect: DbKind = 'sqlite'): string[] {
   const statements: string[] = []
-  let current = ''
+  let start = 0
+  let hasCode = false
   let i = 0
+  const n = sql.length
 
-  while (i < sql.length) {
-    const ch = sql[i]
+  const pushCurrent = (end: number) => {
+    const trimmed = sql.slice(start, end).trim()
+    if (trimmed && hasCode) statements.push(trimmed)
+    start = end + 1
+    hasCode = false
+  }
 
-    // Line comment: -- ... \n
-    if (ch === '-' && sql[i + 1] === '-') {
-      while (i < sql.length && sql[i] !== '\n') {
-        current += sql[i++]
-      }
+  while (i < n) {
+    const ch = sql[i]!
+
+    // Whitespace
+    if (/\s/.test(ch)) {
+      i++
       continue
     }
 
-    // Block comment: /* ... */
+    // PostgreSQL dollar-quoted string: $$...$$ or $tag$...$tag$
+    if (dialect === 'postgres' && ch === '$') {
+      const dollarEnd = pgDollarQuoteEnd(sql, i)
+      if (dollarEnd !== null) {
+        hasCode = true
+        i = dollarEnd
+        continue
+      }
+    }
+
+    // Line comment: -- ... \n (in MySQL, requires whitespace/control or EOF after --)
+    if (
+      ch === '-' &&
+      sql[i + 1] === '-' &&
+      (dialect !== 'mysql' || i + 2 >= n || sql.charCodeAt(i + 2) <= 0x20 || /\s/.test(sql[i + 2]!))
+    ) {
+      while (i < n && sql[i] !== '\n') i++
+      continue
+    }
+
+    // MySQL # line comment
+    if (dialect === 'mysql' && ch === '#') {
+      while (i < n && sql[i] !== '\n') i++
+      continue
+    }
+
+    // Block comment: /* ... */ (nested in PostgreSQL)
     if (ch === '/' && sql[i + 1] === '*') {
-      current += sql[i++] // /
-      current += sql[i++] // *
-      while (i < sql.length) {
-        if (sql[i] === '*' && sql[i + 1] === '/') {
-          current += sql[i++] // *
-          current += sql[i++] // /
-          break
+      if (dialect === 'postgres') {
+        let depth = 1
+        i += 2
+        while (i < n && depth > 0) {
+          if (sql[i] === '/' && sql[i + 1] === '*') {
+            depth++
+            i += 2
+          } else if (sql[i] === '*' && sql[i + 1] === '/') {
+            depth--
+            i += 2
+          } else {
+            i++
+          }
         }
-        current += sql[i++]
+      } else {
+        const end = sql.indexOf('*/', i + 2)
+        i = end === -1 ? n : end + 2
       }
       continue
     }
 
-    // Single-quoted string: '...' with '' escapes
-    if (ch === "'") {
-      current += sql[i++]
-      while (i < sql.length) {
-        if (sql[i] === "'") {
-          current += sql[i++]
-          if (sql[i] === "'") {
-            // '' is an escaped quote — stay inside the string
-            current += sql[i++]
-          } else {
-            // Closing quote
+    // Spark raw string literal: r'...' / R'...' / r"..." / R"..."
+    if (
+      dialect === 'spark' &&
+      (ch === 'r' || ch === 'R') &&
+      (sql[i + 1] === "'" || sql[i + 1] === '"') &&
+      (i === 0 || !/[A-Za-z0-9_$\u0080-\uffff]/.test(sql[i - 1]!))
+    ) {
+      const quote = sql[i + 1]!
+      hasCode = true
+      i += 2
+      while (i < n && sql[i] !== quote) i++
+      if (i < n) i++
+      continue
+    }
+
+    // PostgreSQL escape string: E'...' / e'...'
+    if (
+      dialect === 'postgres' &&
+      (ch === 'e' || ch === 'E') &&
+      sql[i + 1] === "'" &&
+      (i === 0 || !/[A-Za-z0-9_$\u0080-\uffff]/.test(sql[i - 1]!))
+    ) {
+      hasCode = true
+      i += 2
+      while (i < n) {
+        if (sql[i] === '\\') i += 2
+        else if (sql[i] === "'") {
+          if (sql[i + 1] === "'") i += 2
+          else {
+            i++
             break
           }
-        } else {
-          current += sql[i++]
-        }
+        } else i++
       }
       continue
     }
 
-    // Double-quoted identifier: "..." with "" escapes
-    if (ch === '"') {
-      current += sql[i++]
-      while (i < sql.length) {
-        if (sql[i] === '"') {
-          current += sql[i++]
-          if (sql[i] === '"') {
-            current += sql[i++]
-          } else {
+    // MySQL / Spark single- or double-quoted string with backslash escapes + doubled quotes
+    if ((dialect === 'mysql' || dialect === 'spark') && (ch === "'" || ch === '"')) {
+      hasCode = true
+      i++
+      while (i < n) {
+        if (sql[i] === '\\') i += 2
+        else if (sql[i] === ch) {
+          if (sql[i + 1] === ch) i += 2
+          else {
+            i++
             break
           }
-        } else {
-          current += sql[i++]
-        }
+        } else i++
       }
       continue
     }
 
-    // Backtick-quoted identifier: `...`
-    if (ch === '`') {
-      current += sql[i++]
-      while (i < sql.length && sql[i] !== '`') {
-        current += sql[i++]
+    // Single-quoted string, double-quoted identifier, or backtick identifier (with doubled-quote escapes)
+    if (ch === "'" || ch === '"' || ch === '`') {
+      hasCode = true
+      i++
+      while (i < n) {
+        if (sql[i] === ch) {
+          if (sql[i + 1] === ch) i += 2
+          else {
+            i++
+            break
+          }
+        } else i++
       }
-      if (i < sql.length) current += sql[i++]
+      continue
+    }
+
+    // SQLite bracket-quoted identifier: [...]
+    if (dialect === 'sqlite' && ch === '[') {
+      hasCode = true
+      const end = sql.indexOf(']', i + 1)
+      i = end === -1 ? n : end + 1
       continue
     }
 
     // Statement terminator
     if (ch === ';') {
-      const trimmed = current.trim()
-      if (trimmed) statements.push(trimmed)
-      current = ''
+      pushCurrent(i)
       i++
       continue
     }
 
-    current += sql[i++]
+    hasCode = true
+    i++
   }
 
-  // Trailing statement without a terminating semicolon
-  const trimmed = current.trim()
-  if (trimmed) statements.push(trimmed)
-
+  pushCurrent(n)
   return statements
 }
 

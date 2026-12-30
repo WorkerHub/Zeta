@@ -113,6 +113,16 @@ function RunningPlaceholder() {
   )
 }
 
+// Isolated 1-second timer leaf so ticking never re-renders ResultsPanel or a 5,000-row ResultTable.
+function ElapsedTimer({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [])
+  return <span className="tnum">{mmss(now - startedAt)}</span>
+}
+
 export default function ResultsPanel({
   statements,
   activeIndex,
@@ -122,16 +132,9 @@ export default function ResultsPanel({
   kind,
 }: Props) {
   const { t } = useLocale()
-  // Re-render once a second while a statement runs, so its mm:ss timer keeps ticking.
-  const [now, setNow] = useState(() => Date.now())
   // The SQL shown in the "View SQL" dialog; null means the dialog is closed.
   const [sqlDialog, setSqlDialog] = useState<string | null>(null)
   const hasRunning = statements.some((s) => s.phase === 'running')
-  useEffect(() => {
-    if (!hasRunning) return
-    const id = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(id)
-  }, [hasRunning])
 
   const active = activeIndex != null ? statements[activeIndex] : null
   const activeResult = active?.result ?? null
@@ -185,7 +188,7 @@ export default function ResultsPanel({
                 ·
               </span>
               <Loader2 size={12} className="animate-spin shrink-0 text-ink-500" />
-              <span className="tnum">{mmss(now - activeRunning.startedAt)}</span>
+              <ElapsedTimer startedAt={activeRunning.startedAt} />
               <span className="text-ink-300" aria-hidden="true">
                 ·
               </span>

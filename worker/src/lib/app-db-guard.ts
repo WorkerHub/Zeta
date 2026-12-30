@@ -131,11 +131,52 @@ function writeTarget(tokens: Token[]): TargetResult {
   }
 }
 
+const INTERNAL_READ_MSG =
+  'Access to application internal tables is restricted to administrators on the application database.'
+const UNRESOLVABLE_READ_MSG =
+  'This read statement references an unresolvable or system table and is restricted to administrators on the application database.'
+
+const SYSTEM_SCHEMA_TABLES = new Set(['sqlite_master', 'sqlite_schema', 'sqlite_temp_master', 'sqlite_temp_schema'])
+
+// The app-DB internal-table guard for read-class statements by non-admin members.
+// Admins can inspect internal tables read-only; non-admin members are blocked from reading any
+// internal table (which hold password hashes, encrypted secrets, settings, and other users' data),
+// sqlite_master/sqlite_schema, or quoted table identifiers in FROM/JOIN/PRAGMA positions (fail closed).
+export function appDbReadTargetError(sql: string, appTables: ReadonlySet<string>): string | null {
+  const tokens = tokenize(sql)
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]!
+    if (t.type === 'word') {
+      if (appTables.has(t.value)) return INTERNAL_READ_MSG
+      if (SYSTEM_SCHEMA_TABLES.has(t.value)) return UNRESOLVABLE_READ_MSG
+      // Fail closed on quoted identifiers in FROM/JOIN positions (e.g. `SELECT * FROM "users"`).
+      if (t.value === 'from' || t.value === 'join') {
+        const next = tokens[i + 1]
+        if (next?.type === 'quoted') return UNRESOLVABLE_READ_MSG
+        if (next?.type === 'word' && tokens[i + 2]?.type === 'punct' && tokens[i + 2]!.value === '.') {
+          if (tokens[i + 3]?.type === 'quoted') return UNRESOLVABLE_READ_MSG
+        }
+      }
+      // Block PRAGMA calls whose argument is a quoted table name or internal table.
+      if (t.value === 'pragma') {
+        for (let j = i + 1; j < tokens.length; j++) {
+          const arg = tokens[j]!
+          if (arg.type === 'quoted') return UNRESOLVABLE_READ_MSG
+          if (arg.type === 'word' && (appTables.has(arg.value) || SYSTEM_SCHEMA_TABLES.has(arg.value))) {
+            return INTERNAL_READ_MSG
+          }
+        }
+      }
+    }
+  }
+  return null
+}
+
 // The app-DB internal-table guard for one write-class statement. Returns the error
 // message when the statement must be rejected — its target table is an application
 // internal table, or no target table can be determined (fail closed) — and null
 // when the write may run. Only call this for statements classifySql rated `write`
-// or `destructive` on the application-database target; reads are unrestricted.
+// or `destructive` on the application-database target.
 export function appDbWriteTargetError(sql: string, appTables: ReadonlySet<string>): string | null {
   let tokens = tokenize(sql)
   // A single statement can only carry trailing `;`s; drop them all so none can read

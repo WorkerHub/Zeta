@@ -4,12 +4,14 @@ import { appDbTargetAllowed, type CfD1Database, D1HttpError, isAppDb, listAccoun
 import { audit, getSettings, now, setSetting, tables } from '../lib/db'
 import { isValidEmail, sendEmail } from '../lib/email'
 import { uuid } from '../lib/id'
+import { deleteJarObject } from '../lib/jar-uploads'
 import { KV } from '../lib/kv'
 import { MySqlQueryError, testMySqlConnection } from '../lib/mysql-executor'
 import { normalizeMySqlUrl } from '../lib/mysql-url'
 import { PostgresQueryError, testPostgresConnection } from '../lib/pg-executor'
 import { normalizePostgresUrl } from '../lib/pg-url'
 import { effectiveProvider, normalizeProvider } from '../lib/provider'
+import { r2Configured } from '../lib/r2-presign'
 import { MAX_RUN_LIMIT, MAX_RUN_QUOTA_MB, parseBoundedInt, pruneRuns } from '../lib/runs'
 import { openSecret, sealLegacySecret, sealSecret } from '../lib/secrets'
 import { runSetup } from '../lib/setup'
@@ -221,6 +223,16 @@ admin.delete('/users/:id', async (c) => {
       n: number
     }>()
     if ((adminCount?.n ?? 0) <= 1) return c.json({ error: 'Cannot delete the last admin' }, 400)
+  }
+  // Clean up any R2 JAR objects owned by the user before deleting their DB rows.
+  if (r2Configured(c.env)) {
+    const jarRows = await c.env.DB.prepare(`SELECT key FROM ${T.spark_jar_uploads} WHERE user_id = ?1`)
+      .bind(id)
+      .all<{ key: string }>()
+      .catch(() => ({ results: [] as Array<{ key: string }> }))
+    for (const row of jarRows.results) {
+      await deleteJarObject(c.env, row.key)
+    }
   }
   // D1 enforces foreign keys, but older schemas lack ON DELETE actions on some refs (and
   // TABLE_PREFIX deployments may predate them) — delete/nullify all references explicitly

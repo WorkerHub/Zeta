@@ -39,6 +39,8 @@ export interface PostgresSession {
 }
 
 const CONNECT_TIMEOUT_SECONDS = 15
+const STATEMENT_TIMEOUT_MS = 60_000
+const LOCK_TIMEOUT_MS = 10_000
 
 // The application_name a cancel connection opens with. It is deliberately not the marker of any
 // execution, so a cancel can never address (and cancel) its own statement. Cancelling is therefore
@@ -52,10 +54,22 @@ export const CANCEL_APPLICATION_NAME = 'zeta-cancel'
 // which would be misleading evidence. A dead target is bounded by the connect timeout anyway.
 const CANCEL_TIMEOUT_MS = CONNECT_TIMEOUT_SECONDS * 1000
 
-// Never echo the pasted connection string back to a caller or into a log: a connection error can
-// carry it verbatim, and it holds the credentials.
+// Never echo the pasted connection string (or its host/user/password) back to a caller or log.
 function redact(message: string, url: string): string {
-  return url ? message.split(url).join('[redacted]') : message
+  if (!url) return message
+  let out = message.split(url).join('[redacted]')
+  try {
+    const parsed = new URL(url)
+    for (const part of [parsed.password, parsed.username, parsed.hostname]) {
+      if (!part) continue
+      out = out.split(part).join('[redacted]')
+      try {
+        const decoded = decodeURIComponent(part)
+        if (decoded && decoded !== part) out = out.split(decoded).join('[redacted]')
+      } catch {}
+    }
+  } catch {}
+  return out
 }
 
 // Maps a driver/driver-adjacent error to a classified, readable one. `connect` means the request
@@ -105,8 +119,13 @@ export async function openPostgresSession(
       channel_binding: 'prefer',
       onnotice: () => {},
       // Sent as a startup parameter, so it survives a pooled endpoint attaching this client to a
-      // backend. Omitted entirely when the request has no execution id.
-      connection: opts.applicationName ? { application_name: opts.applicationName } : undefined,
+      // backend. Always enforce server-side statement & lock timeouts so runaway queries cannot
+      // hold locks or outlive the Worker isolate.
+      connection: {
+        statement_timeout: STATEMENT_TIMEOUT_MS,
+        lock_timeout: LOCK_TIMEOUT_MS,
+        ...(opts.applicationName ? { application_name: opts.applicationName } : {}),
+      },
     })
     await sql.unsafe('select 1')
   } catch (err) {
@@ -164,6 +183,7 @@ export async function openPostgresSession(
 export async function cancelPostgresExecution(url: string, marker: string): Promise<{ killed: boolean }> {
   if (!marker) return { killed: false }
 
+  let cancelSql: Awaited<ReturnType<typeof import('postgres')['default']>> | undefined
   const attempt = async (): Promise<boolean> => {
     const { default: postgres } = await import('postgres')
     const sql = postgres(url, {
@@ -175,6 +195,7 @@ export async function cancelPostgresExecution(url: string, marker: string): Prom
       onnotice: () => {},
       connection: { application_name: CANCEL_APPLICATION_NAME },
     })
+    cancelSql = sql
     try {
       const rows = (await sql.unsafe(
         `select pg_cancel_backend(pid) as ok from pg_stat_activity
@@ -189,11 +210,18 @@ export async function cancelPostgresExecution(url: string, marker: string): Prom
 
   let timer: ReturnType<typeof setTimeout> | undefined
   const deadline = new Promise<boolean>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('cancel timed out')), CANCEL_TIMEOUT_MS)
+    timer = setTimeout(() => {
+      void cancelSql?.end({ timeout: 0 }).catch(() => {})
+      reject(new Error('cancel timed out'))
+    }, CANCEL_TIMEOUT_MS)
   })
 
+  const runAttempt = attempt()
+  // Prevent unhandled rejection if `deadline` wins the race and `attempt()` rejects later.
+  runAttempt.catch(() => {})
+
   try {
-    return { killed: await Promise.race([attempt(), deadline]) }
+    return { killed: await Promise.race([runAttempt, deadline]) }
   } catch (err) {
     // Neither the marker nor the connection string may reach a log line: both are deployment
     // internals, and a driver error can quote the URL verbatim.

@@ -954,5 +954,58 @@ describe('/spark-ui proxying with signed cookie', () => {
       )
       expect(JSON.stringify(json)).not.toContain('spark:8082')
     })
+
+    it('blocks read-only users from POST and kill endpoints, strips upstream Set-Cookie/CORS, and keeps strict CSP on /spark-ui-anything', async () => {
+      const e = env()
+      const cookie = await setupSession(e, 'u1', 'member')
+
+      // POST blocked for read-only member
+      const postRes = await callWorker(e, '/spark-ui/jobs/', {
+        method: 'POST',
+        headers: { Cookie: `spark_ui_session=${cookie}` },
+      })
+      expect(postRes.status).toBe(403)
+      expect(fetchMock).not.toHaveBeenCalled()
+
+      // GET /jobs/kill blocked for read-only member
+      const killRes = await callWorker(e, '/spark-ui/jobs/kill/?id=1', {
+        headers: { Cookie: `spark_ui_session=${cookie}` },
+      })
+      expect(killRes.status).toBe(403)
+      expect(fetchMock).not.toHaveBeenCalled()
+
+      // Upstream Set-Cookie and Access-Control-Allow-Origin are stripped
+      fetchMock.mockResolvedValueOnce(
+        new Response('<html>ok</html>', {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/html',
+            'Set-Cookie': 'evil=1; Path=/',
+            'Access-Control-Allow-Origin': '*',
+          },
+        })
+      )
+      const okRes = await callWorker(e, '/spark-ui/', {
+        headers: { Cookie: `spark_ui_session=${cookie}` },
+      })
+      expect(okRes.status).toBe(200)
+      expect(okRes.headers.get('Set-Cookie')).toBeNull()
+      expect(okRes.headers.get('Access-Control-Allow-Origin')).toBeNull()
+
+      // /spark-ui-anything falls through to SPA with strict CSP (no unsafe-inline/unsafe-eval) and DENY
+      const spaRes = await callWorker(e, '/spark-ui-anything')
+      expect(spaRes.headers.get('X-Frame-Options')).toBe('DENY')
+      expect(spaRes.headers.get('Content-Security-Policy')).not.toContain("'unsafe-eval'")
+
+      // Logout revokes spark_ui_session server-side
+      await callWorker(e, '/api/auth/logout', {
+        method: 'POST',
+        headers: { Cookie: `spark_ui_session=${cookie}` },
+      })
+      const afterLogout = await callWorker(e, '/spark-ui/', {
+        headers: { Cookie: `spark_ui_session=${cookie}` },
+      })
+      expect(afterLogout.status).toBe(401)
+    })
   })
 })

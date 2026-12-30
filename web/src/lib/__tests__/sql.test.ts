@@ -58,6 +58,36 @@ describe('splitSqlStatements', () => {
     expect(result[1]).toBe("INSERT INTO logs (msg) VALUES ('hello')")
     expect(result[2]).toBe('SELECT count(*) FROM logs')
   })
+
+  it('drops trailing or standalone comment-only segments', () => {
+    expect(splitSqlStatements('SELECT 1; -- trailing comment')).toEqual(['SELECT 1'])
+    expect(splitSqlStatements('-- only comment')).toEqual([])
+    expect(splitSqlStatements('/* block comment */')).toEqual([])
+  })
+
+  it('respects dialect-specific quotes and comments (postgres, mysql, spark)', () => {
+    expect(
+      splitSqlStatements(
+        'CREATE FUNCTION f() RETURNS int AS $$ BEGIN RETURN 1; END $$ LANGUAGE plpgsql; SELECT 2',
+        'postgres'
+      )
+    ).toEqual(['CREATE FUNCTION f() RETURNS int AS $$ BEGIN RETURN 1; END $$ LANGUAGE plpgsql', 'SELECT 2'])
+    expect(splitSqlStatements("SELECT E'a\\'; b'; SELECT 2", 'postgres')).toEqual(["SELECT E'a\\'; b'", 'SELECT 2'])
+    expect(splitSqlStatements('SELECT /* outer /* inner; */ still; */ 1; SELECT 2', 'postgres')).toEqual([
+      'SELECT /* outer /* inner; */ still; */ 1',
+      'SELECT 2',
+    ])
+    expect(splitSqlStatements("SELECT 'it\\'s; ok'; SELECT 2", 'mysql')).toEqual(["SELECT 'it\\'s; ok'", 'SELECT 2'])
+    expect(splitSqlStatements('SELECT 1 # comment; here\n; SELECT 2', 'mysql')).toEqual([
+      'SELECT 1 # comment; here',
+      'SELECT 2',
+    ])
+    expect(splitSqlStatements("SELECT r'\\'; SELECT 2", 'spark')).toEqual(["SELECT r'\\'", 'SELECT 2'])
+    expect(splitSqlStatements('SELECT `a``;b` FROM t; SELECT 2', 'mysql')).toEqual([
+      'SELECT `a``;b` FROM t',
+      'SELECT 2',
+    ])
+  })
 })
 
 describe('stripLeadingCommentsForDisplay', () => {
