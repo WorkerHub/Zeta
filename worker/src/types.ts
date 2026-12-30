@@ -30,6 +30,11 @@ export interface Env {
   // Managed as a GitHub repo Variable and injected into wrangler.toml's [vars] at deploy time by
   // scripts/patch-wrangler.mjs (missing → "/data/jars"). Read only by livy.ts.
   LIVY_JARS_DIR?: string
+  // Optional: comma-separated whitelist of directory or URI prefixes permitted in SparkSQL DDL
+  // `LOCATION '<path>'` clauses (e.g. "/data/spark/external,s3a://bucket/ext"). Managed as a
+  // GitHub repo Variable and injected into wrangler.toml's [vars] at deploy time by
+  // scripts/patch-wrangler.mjs (missing → "/data/spark/external"; "false" disables LOCATION).
+  SPARK_ALLOWED_LOCATION_PREFIXES?: string
   // Optional scheduled-task switch (tech-scheme §8 three-state). Unset/empty → the deploy
   // materialises CRON_SCHEDULE into the official Cron Trigger; 'false' → no scheduling; any other
   // truthy value → the waker service takes over and the scheduled() handler yields to it. Injected

@@ -444,3 +444,64 @@ describe('POST /api/query/probe', () => {
     expect(res.status).toBe(400)
   })
 })
+
+describe('SparkSQL LOCATION allowlist on query routes', () => {
+  const externalTableSql = `CREATE TABLE ods_game_dev.user_friend (   user_id STRING,   friend_id STRING) USING parquet
+LOCATION '/data/spark/external/ods_game_dev/user_friend'
+;`
+
+  it('allows a write user to run CREATE TABLE with a LOCATION under /data/spark/external', async () => {
+    const { env } = await sparkEnv('write')
+    spark.queue.push({ results: [] })
+    const res = await post(env, '/api/query', { databaseId: 'sp1', sql: externalTableSql }, await bearer(env, 'u1'))
+    expect(res.status).toBe(200)
+    expect(spark.opened).toHaveLength(1)
+    expect(spark.opened[0]!.runs[0]!.kind).toBe('write')
+  })
+
+  it('rejects a read user running CREATE TABLE with an allowlisted LOCATION', async () => {
+    const { env } = await sparkEnv('read')
+    const res = await post(env, '/api/query', { databaseId: 'sp1', sql: externalTableSql }, await bearer(env, 'u1'))
+    expect(res.status).toBe(403)
+    expect(spark.opened).toHaveLength(0)
+  })
+
+  it('forbids LOCATION outside the allowlist or with path traversal even for admins', async () => {
+    const { env } = await sparkEnv('write')
+    for (const badSql of [
+      "CREATE TABLE t (id INT) USING parquet LOCATION '/etc/passwd'",
+      "CREATE TABLE t (id INT) USING parquet LOCATION '/data/spark/external/../secret'",
+    ]) {
+      const res = await post(env, '/api/query', { databaseId: 'sp1', sql: badSql }, await bearer(env, 'a1', 'admin'))
+      expect(res.status).toBe(403)
+    }
+    expect(spark.opened).toHaveLength(0)
+  })
+
+  it('respects SPARK_ALLOWED_LOCATION_PREFIXES on both single and batch routes', async () => {
+    const { env } = await sparkEnv('write')
+    env.SPARK_ALLOWED_LOCATION_PREFIXES = '/data/spark/external,s3a://analytics-lake/ext'
+    const s3Sql = "CREATE TABLE ods.t (id INT) USING parquet LOCATION 's3a://analytics-lake/ext/ods/t'"
+
+    spark.queue.push({ results: [] })
+    const single = await post(env, '/api/query', { databaseId: 'sp1', sql: s3Sql }, await bearer(env, 'u1'))
+    expect(single.status).toBe(200)
+
+    spark.queue.push({ results: [] })
+    const batch = await postBatch(env, { databaseId: 'sp1', statements: [s3Sql] }, await bearer(env, 'u1'))
+    expect(batch.status).toBe(200)
+    const batchResults = batch.body.results as Array<{ error?: string }>
+    expect(batchResults).toHaveLength(1)
+    expect(batchResults[0]!.error).toBeUndefined()
+
+    // Setting SPARK_ALLOWED_LOCATION_PREFIXES="false" forbids all LOCATION clauses
+    env.SPARK_ALLOWED_LOCATION_PREFIXES = 'false'
+    const blocked = await post(
+      env,
+      '/api/query',
+      { databaseId: 'sp1', sql: externalTableSql },
+      await bearer(env, 'a1', 'admin')
+    )
+    expect(blocked.status).toBe(403)
+  })
+})

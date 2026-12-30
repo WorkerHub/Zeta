@@ -1,5 +1,12 @@
-import { describe, it, expect } from 'vitest'
-import { classifySql, checkSqlAccess, limitReadSql, type SqlClass } from '../sql-guard'
+import { describe, expect, it } from 'vitest'
+import {
+  checkSqlAccess,
+  classifySql,
+  isAllowedSparkLocation,
+  limitReadSql,
+  parseSparkAllowedLocationPrefixes,
+  type SqlClass,
+} from '../sql-guard'
 
 const ctes = (n: number) => Array.from({ length: n }, (_, i) => `c${i} AS (SELECT ${i})`).join(', ')
 
@@ -417,6 +424,83 @@ describe('classifySql (spark dialect)', () => {
     ['file source after a qualified name in a join', 'SELECT * FROM t JOIN db.delta.`/x` ON true', 'forbidden'],
     ['location path', "CREATE TABLE t USING delta LOCATION '/data/x'", 'forbidden'],
     ['quoted path in from position', "SELECT * FROM '/data/x'", 'forbidden'],
+    [
+      'quoted path in from position under allowlisted dir stays forbidden',
+      "SELECT * FROM '/data/spark/external/t'",
+      'forbidden',
+    ],
+    [
+      'file source under allowlisted dir stays forbidden',
+      'SELECT * FROM parquet.`/data/spark/external/t`',
+      'forbidden',
+    ],
+    [
+      'external parquet table under default /data/spark/external allowlist',
+      `CREATE TABLE ods_game_dev.user_friend (   user_id STRING,   friend_id STRING) USING parquet
+LOCATION '/data/spark/external/ods_game_dev/user_friend'
+;`,
+      'write',
+    ],
+    [
+      'create external table under default allowlist',
+      "CREATE EXTERNAL TABLE IF NOT EXISTS ods.t (id INT) USING parquet LOCATION '/data/spark/external/ods/t/'",
+      'write',
+    ],
+    [
+      'create or replace table with allowlisted location stays destructive',
+      "CREATE OR REPLACE TABLE ods.t (id INT) USING parquet LOCATION '/data/spark/external/ods/t'",
+      'destructive',
+    ],
+    [
+      'alter table set location under default allowlist',
+      "ALTER TABLE ods.t SET LOCATION '/data/spark/external/ods/t_v2'",
+      'write',
+    ],
+    [
+      'create database with allowlisted location',
+      "CREATE DATABASE IF NOT EXISTS ods LOCATION '/data/spark/external/ods'",
+      'write',
+    ],
+    [
+      'location prefix boundary collision is forbidden',
+      "CREATE TABLE t (id INT) USING parquet LOCATION '/data/spark/external_evil/t'",
+      'forbidden',
+    ],
+    [
+      'location path traversal with .. is forbidden',
+      "CREATE TABLE t (id INT) USING parquet LOCATION '/data/spark/external/ods/../../etc/passwd'",
+      'forbidden',
+    ],
+    [
+      'location percent-encoded traversal is forbidden',
+      "CREATE TABLE t (id INT) USING parquet LOCATION '/data/spark/external/%2e%2e/secret'",
+      'forbidden',
+    ],
+    [
+      'location backslash escape is forbidden',
+      "CREATE TABLE t (id INT) USING parquet LOCATION '/data/spark/external/a\\\\..\\\\secret'",
+      'forbidden',
+    ],
+    [
+      'location double slash is forbidden',
+      "CREATE TABLE t (id INT) USING parquet LOCATION '/data/spark/external//ods/t'",
+      'forbidden',
+    ],
+    [
+      'location with query or fragment is forbidden',
+      "CREATE TABLE t (id INT) USING parquet LOCATION '/data/spark/external/ods/t?foo=bar'",
+      'forbidden',
+    ],
+    [
+      'location on file:// scheme does not match POSIX prefix',
+      "CREATE TABLE t (id INT) USING parquet LOCATION 'file:///data/spark/external/ods/t'",
+      'forbidden',
+    ],
+    [
+      'location inside non-DDL statement stays forbidden',
+      "SELECT 1 LOCATION '/data/spark/external/ods/t'",
+      'forbidden',
+    ],
 
     // scanner + statement splitting
     ['multi-statement is still refused', 'SELECT 1; SELECT 2', 'multiple'],
@@ -440,6 +524,44 @@ describe('classifySql (spark dialect)', () => {
     expect(checkSqlAccess(classifySql('SHOW TABLES', 'spark'), 'read')).toBeNull()
     expect(checkSqlAccess(classifySql('INSERT INTO t SELECT 1', 'spark'), 'read')).not.toBeNull()
     expect(checkSqlAccess(classifySql('INSERT OVERWRITE TABLE t SELECT 1', 'spark'), 'write')).not.toBeNull()
+  })
+
+  it('supports custom Spark LOCATION prefixes and disabling via empty list / false', () => {
+    const customPrefixes = parseSparkAllowedLocationPrefixes('/data/spark/external, s3a://lake-bucket/ext/')
+    expect(customPrefixes).toEqual(['/data/spark/external', 's3a://lake-bucket/ext/'])
+    expect(
+      classifySql("CREATE TABLE t (id INT) USING parquet LOCATION 's3a://lake-bucket/ext/db/t'", 'spark', {
+        sparkAllowedLocationPrefixes: customPrefixes,
+      })
+    ).toBe('write')
+    expect(
+      classifySql("CREATE TABLE t (id INT) USING parquet LOCATION 's3a://lake-bucket/ext_other/db/t'", 'spark', {
+        sparkAllowedLocationPrefixes: customPrefixes,
+      })
+    ).toBe('forbidden')
+    expect(
+      classifySql("CREATE TABLE t (id INT) USING parquet LOCATION 's3a://lake-bucket/ext/../secret'", 'spark', {
+        sparkAllowedLocationPrefixes: customPrefixes,
+      })
+    ).toBe('forbidden')
+
+    expect(parseSparkAllowedLocationPrefixes('false')).toEqual([])
+    expect(parseSparkAllowedLocationPrefixes('FALSE')).toEqual([])
+    expect(
+      classifySql("CREATE TABLE t (id INT) USING parquet LOCATION '/data/spark/external/t'", 'spark', {
+        sparkAllowedLocationPrefixes: parseSparkAllowedLocationPrefixes('false'),
+      })
+    ).toBe('forbidden')
+
+    // Unset, blank, or placeholder falls back to default `/data/spark/external`
+    expect(parseSparkAllowedLocationPrefixes(undefined)).toEqual(['/data/spark/external'])
+    expect(parseSparkAllowedLocationPrefixes('   ')).toEqual(['/data/spark/external'])
+    expect(parseSparkAllowedLocationPrefixes('SPARK_ALLOWED_LOCATION_PREFIXES_PLACEHOLDER')).toEqual([
+      '/data/spark/external',
+    ])
+
+    // Root `/` prefix is rejected by isAllowedSparkLocation so misconfiguration never opens the entire filesystem
+    expect(isAllowedSparkLocation('/etc/passwd', ['/'])).toBe(false)
   })
 })
 

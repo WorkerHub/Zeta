@@ -39,6 +39,7 @@ import {
   classifySql,
   isWriteClass,
   limitReadSql,
+  parseSparkAllowedLocationPrefixes,
   type Permission,
   type SqlClass,
   type SqlDialect,
@@ -522,10 +523,14 @@ query.post('/', async (c) => {
   permission = applyAppDbGuards(c.env, db, permission)
 
   const dialect = dialectOf(db)
+  const classifyOptions =
+    dialect === 'spark'
+      ? { sparkAllowedLocationPrefixes: parseSparkAllowedLocationPrefixes(c.env.SPARK_ALLOWED_LOCATION_PREFIXES) }
+      : undefined
   const { sql: runSql, error: translateError } = translate(sql, dialect)
   if (translateError) return c.json({ error: translateError }, 400)
 
-  const kind = classifySql(runSql, dialect)
+  const kind = classifySql(runSql, dialect, classifyOptions)
   if (kind === 'forbidden') return c.json({ error: 'This SQL statement is not allowed.' }, 403)
 
   const denied = checkSqlAccess(kind, permission)
@@ -754,8 +759,10 @@ query.post('/batch', async (c) => {
   permission = applyAppDbGuards(c.env, db, permission)
 
   const dialect = dialectOf(db)
-
-  // Refuse a session database this target cannot use before a run number is used up or a connection
+  const classifyOptions =
+    dialect === 'spark'
+      ? { sparkAllowedLocationPrefixes: parseSparkAllowedLocationPrefixes(c.env.SPARK_ALLOWED_LOCATION_PREFIXES) }
+      : undefined
   // is opened, exactly like a rejected statement set.
   const session = resolveSessionDatabase(db, body.sessionDatabase)
   if (!session.ok) return c.json({ error: session.error }, 400)
@@ -775,7 +782,7 @@ query.post('/batch', async (c) => {
   const statementDenied = (sql: string): string | null => {
     const translated = translate(sql, dialect)
     if (translated.error) return translated.error
-    const kind = classifySql(translated.sql, dialect)
+    const kind = classifySql(translated.sql, dialect, classifyOptions)
     const denied = checkSqlAccess(kind, permission)
     if (denied) return denied
     return appDbStatementError(c.env, db, kind, translated.sql, role)
@@ -899,7 +906,7 @@ query.post('/batch', async (c) => {
             break
           }
 
-          const kind = classifySql(runSql, dialect)
+          const kind = classifySql(runSql, dialect, classifyOptions)
           const denied = checkSqlAccess(kind, permission)
           if (denied) {
             const entry = { sql, results: [], duration_ms: 0, error: denied }

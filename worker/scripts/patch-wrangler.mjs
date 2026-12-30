@@ -25,6 +25,7 @@ const PLACEHOLDERS = [
 const OPTIONAL_PLACEHOLDERS = [
   ['ALLOW_APP_DB_AS_TARGET_PLACEHOLDER', 'ALLOW_APP_DB_AS_TARGET', 'false'],
   ['LIVY_JARS_DIR_PLACEHOLDER', 'LIVY_JARS_DIR', '/data/jars'],
+  ['SPARK_ALLOWED_LOCATION_PREFIXES_PLACEHOLDER', 'SPARK_ALLOWED_LOCATION_PREFIXES', '/data/spark/external'],
   // R2 bucket name defaults to `zeta` (the project name, non-sensitive): both the [[r2_buckets]]
   // binding and [vars] R2_JAR_BUCKET fall back to it so the binding and the presign path stay in
   // sync. An explicit R2_JAR_BUCKET GitHub Secret overrides both; [vars] is left empty when
